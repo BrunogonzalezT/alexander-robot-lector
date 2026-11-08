@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mascota-vision"
+version = "0.1.0"
+description = "Módulo de visión del Robot Mascota (propuesta B: línea base personal)"
+requires-python = ">=3.10"
+dependencies = ["numpy"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+# Si ROS está en el PYTHONPATH, sus plugins de pytest truenan (falta yaml): se desactivan.
+addopts = "-p no:launch_testing -p no:launch_ros"
+testpaths = ["tests"]

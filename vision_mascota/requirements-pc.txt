@@ -1,0 +1,6 @@
+numpy>=1.24,<3
+opencv-python>=4.8
+ai-edge-litert>=1.0      # intérprete TFLite: corre el modelo de ST en la PC
+pandas>=2.0
+matplotlib>=3.7
+pytest>=7
