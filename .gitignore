@@ -1,0 +1,10 @@
+# Copia vieja de respaldo
+vision_mascota_v0.3/
+# Credenciales
+**/secrets.h
+# Python
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+# Claude Code local
+.claude/settings.local.json

@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Visión completa en vivo: pose + detector de celular/libro + AttentionPipeline -> estado.
+
+Es lo que la mascota va a "escuchar". Al empezar calibra (por defecto 90 s): durante ese
+tiempo hay que estar haciendo la tarea normal. Después imprime cada cambio de estado.
+
+PC:     python scripts/mascota_vivo.py --src 0
+        python scripts/mascota_vivo.py --src 0 --calib 30        # calibración corta para probar
+Placa:  python3 scripts/mascota_vivo.py --backend stai --model auto --src /dev/video7 --headless --stream 8080
+Red:    --src http://192.168.4.1:81/stream
+
+Privacidad (RNF-06): el CSV (--log) solo lleva números y estados, nunca imágenes.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import os
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
+
+from mascota_vision.camera import LatestFrameCamera  # noqa: E402
+from mascota_vision.detector import create_detector, dibujar, resumen, zona_trabajo  # noqa: E402
+from mascota_vision.draw import draw_person  # noqa: E402
+from mascota_vision.features import FeatureExtractor  # noqa: E402
+from mascota_vision.pipeline import AttentionPipeline  # noqa: E402
+from mascota_vision.pose import create_backend  # noqa: E402
+from mascota_vision.states import REACCIONES  # noqa: E402
+
+class DetectorHilo:
+    """Corre el detector en otro hilo sobre el cuadro más reciente, alternando vistas.
+
+    En la placa el detector va en CPU (~250-300 ms por vista) y la pose en la NPU (~30 ms):
+    si fueran en serie, el ciclo bajaría de 2 fps. Aquí la pose nunca espera al detector.
+    """
+
+    def __init__(self, det, max_edad: float = 3.0):
+        self.det, self.max_edad = det, max_edad
+        self._frame = self._person = None
+        self._ev = threading.Event()
+        self._lock = threading.Lock()
+        self._vivo = True
+        self.dets, self.r, self.t_res, self.ms = [], {"cell phone": 0.0, "book": 0.0}, 0.0, []
+        self._por_vista = {"completo": [], "zona": []}
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def enviar(self, frame, person):
+        with self._lock:
+            self._frame, self._person = frame.copy(), person
+        self._ev.set()
+
+    def _loop(self):
+        vista = "completo"
+        while self._vivo:
+            if not self._ev.wait(0.5):
+                continue
+            self._ev.clear()
+            with self._lock:
+                frame, person = self._frame, self._person
+            t = time.time()
+            if vista == "completo":
+                d = self.det.detect(frame, "completo")
+            else:
+                x1, y1, x2, y2 = zona_trabajo(frame.shape, person)
+                d = self.det.detect(frame[y1:y2, x1:x2], "zona", (x1, y1)) if x2 - x1 > 32 and y2 - y1 > 32 else []
+            self.ms.append((time.time() - t) * 1000)
+            self._por_vista[vista] = d
+            todas = self._por_vista["completo"] + self._por_vista["zona"]
+            self.dets, self.r, self.t_res = todas, resumen(todas), time.time()
+            vista = "zona" if vista == "completo" else "completo"
+
+    def ultimo(self):
+        if time.time() - self.t_res > self.max_edad:
+            return [], {"cell phone": 0.0, "book": 0.0}
+        return self.dets, self.r
+
+    def cerrar(self):
+        self._vivo = False
+
+
+COLORES = {"CALIBRANDO": (200, 200, 200), "CONCENTRADO": (60, 200, 60), "PENSANDO": (0, 200, 255),
+           "DUDA": (0, 140, 255), "DISTRAIDO": (40, 40, 230), "SOMNOLIENTO": (200, 80, 160),
+           "AUSENTE": (150, 150, 150)}
+
+
+def parse_args():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--backend", default="tflite", choices=["tflite", "ultralytics", "stai"])
+    ap.add_argument("--model", default=None)
+    ap.add_argument("--src", default="0")
+    ap.add_argument("--width", type=int, default=640)
+    ap.add_argument("--height", type=int, default=480)
+    ap.add_argument("--fps", type=float, default=2.0)
+    ap.add_argument("--conf", type=float, default=0.4, help="umbral de persona")
+    ap.add_argument("--kpt-thr", type=float, default=0.4)
+    ap.add_argument("--calib", type=float, default=90.0, help="segundos de calibración")
+    ap.add_argument("--det", default="onnx", choices=["onnx", "stai", "no"], help="detector de objetos")
+    ap.add_argument("--det-model", default=None)
+    ap.add_argument("--phone-conf", type=float, default=0.35, help="confianza mínima para contar celular")
+    ap.add_argument("--headless", action="store_true")
+    ap.add_argument("--stream", type=int, default=0, help="puerto del visor MJPEG (0 = apagado)")
+    ap.add_argument("--duration", type=float, default=0)
+    ap.add_argument("--log", action="store_true", help="CSV de estados en data/")
+    return ap.parse_args()
+
+
+def hud(img, est, d, thr, phone, infer_ms):
+    h, w = img.shape[:2]
+    nombre = est.estado if est else "CALIBRANDO"
+    col = COLORES.get(nombre, (255, 255, 255))
+    cv2.rectangle(img, (0, 0), (w, 64), (0, 0, 0), -1)
+    cv2.putText(img, nombre, (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.2, col, 3)
+    txt = f"d={d:.1f} thr={thr:.1f}  cel={phone:.2f}  {infer_ms:.0f} ms"
+    if est and est.motivo:
+        txt = f"{est.motivo} | " + txt
+    cv2.putText(img, txt, (10, 58), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (230, 230, 230), 1)
+
+
+def main():
+    a = parse_args()
+    if not a.headless and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        a.headless = True
+    pose = create_backend(a.backend, a.model, conf=a.conf)
+    det = None if a.det == "no" else create_detector(a.det, a.det_model, conf=0.2)
+    hilo = DetectorHilo(det) if det else None
+    cam = LatestFrameCamera(a.src, a.width, a.height)
+    print(f"[pose] {pose.name} | [det] {det.name if det else 'apagado'} | [cam] {a.src} {cam.resolution}")
+    streamer = None
+    if a.stream:
+        from mascota_vision.stream import MjpegServer
+        streamer = MjpegServer(a.stream)
+
+    fx = FeatureExtractor(a.kpt_thr)
+    pipe = AttentionPipeline(calib_s=a.calib, min_calib_frames=int(a.calib * a.fps * 0.5))
+    log = None
+    if a.log:
+        (ROOT / "data").mkdir(exist_ok=True)
+        p = ROOT / "data" / f"vivo_{datetime.now():%Y%m%d_%H%M%S}_{pose.name}.csv"
+        fh = open(p, "w", newline="")
+        log = csv.writer(fh)
+        log.writerow(["t", "estado", "motivo", "d", "thr", "celular", "libro", "pose_ms", "det_ms"])
+        print(f"[log] {p}")
+
+    print(f"Calibrando {a.calib:.0f} s: haz la tarea normal. q o Ctrl+C para salir.")
+    period, t0 = 1.0 / a.fps, time.time()
+    next_t, est, ultimo, d, thr = t0, None, None, 0.0, 0.0
+    lat_pose, lat_det = [], []
+    try:
+        while not (a.duration and time.time() - t0 > a.duration):
+            espera = next_t - time.time()
+            if espera > 0:
+                if not a.headless:
+                    if cv2.waitKey(max(1, int(espera * 1000))) & 0xFF == ord("q"):
+                        break
+                else:
+                    time.sleep(espera)
+                continue
+            next_t = max(next_t + period, time.time())
+
+            frame, ts = cam.read()
+            if frame is None:
+                print("[cam] sin cuadros")
+                break
+            t1 = time.time()
+            people = pose.infer(frame)
+            lat_pose.append((time.time() - t1) * 1000)
+            feats, person = fx(people)
+
+            dets, r = [], {"cell phone": 0.0, "book": 0.0}
+            if hilo:
+                hilo.enviar(frame, person)
+                dets, r = hilo.ultimo()
+                lat_det = hilo.ms
+            phone = r.get("cell phone", 0.0)
+
+            nuevo = pipe.push(ts - t0, feats, 1.0 if phone >= a.phone_conf else 0.0)
+            if nuevo is not None:
+                est, d, thr = nuevo, nuevo.d, nuevo.thr
+                if nuevo.estado != ultimo:
+                    marca = "  <- reacción" if nuevo.estado in REACCIONES else ""
+                    print(f"[{nuevo.t:6.1f}s] {nuevo.estado:12s} {nuevo.motivo:18s} d={d:.1f} thr={thr:.1f}{marca}")
+                    ultimo = nuevo.estado
+                if log:
+                    log.writerow([f"{nuevo.t:.1f}", nuevo.estado, nuevo.motivo, d, thr,
+                                  f"{phone:.2f}", f"{r.get('book', 0):.2f}",
+                                  f"{lat_pose[-1]:.0f}", f"{lat_det[-1]:.0f}" if lat_det else ""])
+
+            if not a.headless or streamer:
+                vis = frame
+                for p in people:
+                    draw_person(vis, p, a.kpt_thr, main=p is person)
+                if det:
+                    dibujar(vis, dets, zona_trabajo(frame.shape, person))
+                hud(vis, est, d, thr, phone, lat_pose[-1] + (lat_det[-1] if lat_det else 0))
+                if streamer:
+                    streamer.publish(vis)
+                if not a.headless:
+                    cv2.imshow("Mascota - estado (q para salir)", vis)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if hilo:
+            hilo.cerrar()
+        cam.close()
+        pose.close()
+        if streamer:
+            streamer.close()
+        if not a.headless:
+            cv2.destroyAllWindows()
+        for nombre, xs in (("pose", lat_pose), ("detector", lat_det)):
+            if xs:
+                print(f"{nombre}: p50 {np.percentile(xs, 50):.0f} ms, p95 {np.percentile(xs, 95):.0f} ms ({len(xs)} cuadros)")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,105 @@
+# Decisiones del módulo de visión
+
+**11 oct 2026**
+- Procesador de visión: **STM32MP257** (NPU + Linux + X-LINUX-AI).
+- Algoritmo: **Propuesta B**:
+  - línea base personal calibrada en los primeros 60–90 s de cada sesión;
+  - distancia de Mahalanobis sobre rasgos de ventanas de 10 s;
+  - reglas duras (ausencia, celular);
+  - máquina de estados con estado DUDA (la mascota pregunta en vez de regañar).
+- Muestreo: 2 fps.
+- Modelo de pose: YOLOv8n-pose de ST, 256×256, INT8 cuantizado por tensor (`yolov8n_256_quant_pt_uf_pose_coco-st`). ST reporta ~18 ms en la NPU de la MP257.
+  - Verificado: entrada uint8 RGB.
+  - Verificado: salida (1, 56, 1344) en float, con coordenadas normalizadas 0–1.
+- Código base v0.1 (`vision_mascota`) con tres backends: `tflite` (PC, el mismo modelo que la placa), `ultralytics` (PC) y `stai` (placa).
+- Experimento 01: grabar con la cámara de perfil (90°) y en diagonal (~45°), siguiendo el guion de actividades del README, y comparar la tabla de separación de rasgos.
+- Hallazgo: con la persona de frente, el ángulo oreja→nariz no sirve para medir la inclinación de la cabeza; ahí se usa `nose_drop`.
+
+**18 oct 2026: pose funcionando en la placa**
+- Placa: **STM32MP257F-DK** con OpenSTLinux Scarthgap (v26.02.18, kernel 6.6). Se conservó la SD del proyecto anterior.
+- Red: Wi-Fi solo en 2.4 GHz, configurado con wpa_supplicant + systemd-networkd. Acceso por SSH.
+- X-LINUX-AI v6.2.0. Paquetes instalados:
+  - `packagegroup-x-linux-ai-npu`
+  - `python3-libstai-mpu`
+  - `pose-estimation-models-yolov8n`
+  - `stai-mpu-pose-estimation-python-ovx-npu`
+  - Nota: `packagegroup-x-linux-ai-demo` no existe en v6.2; el paquete completo se llama `packagegroup-x-linux-ai-demo-npu`.
+- Modelo en la placa: `/usr/local/x-linux-ai/pose-estimation/models/yolov8n_pose/yolov8n_256_quant_pt_uf_pose_coco-st.nb` (NBG en la NPU).
+- Webcam USB de desarrollo en `/dev/video7` (MJPG a 640×480, 30 fps). Se abre con V4L2.
+  - OpenCV con GStreamer falla con rutas `/dev/videoN`.
+  - Forzar `CAP_PROP_BUFFERSIZE=1` atoraba la cámara (`select() timeout`).
+- **Resultado medido:** 2 fps estables (120 cuadros en 60 s); 28.4 ms por cuadro en promedio y 33.7 ms en el p95, de punta a punta (incluye preprocesamiento y decodificación en Python).
+
+**18 oct 2026: cambio de hardware del robot y especificación de la cámara**
+- La cámara final es una **OV5640 en una ESP32-CAM** (ya no la XIAO ESP32-S3 Sense). Va montada sobre un servo MG90S que la inclina.
+- La ESP32-CAM envía **JPEG a 640×480 (VGA) y 2–5 fps** por Wi-Fi/UDP a la MP257 #1.
+  - La webcam USB queda solo para desarrollo.
+  - Tarea pendiente: agregar en `camera.py` una fuente "JPEG por red", para cambiar `--src` sin tocar el resto del código.
+- **Campo de visión recomendado:** ~80–100° horizontal (en módulos OV5640, la lente "120° diagonal").
+  - Cálculo: para cubrir 70–90 cm de ancho (cabeza, hombros, manos y zona de trabajo) a 40–50 cm de distancia hacen falta 70–97°.
+  - La lente de ~66° solo alcanza a más de 70 cm.
+  - No usar ojo de pez de 160°: la cabeza queda en 15–20 px dentro del modelo de 256 px y la distorsión afecta a la pose.
+- **Píxeles a 60 cm de distancia** (cálculo, por validar con la cámara real):
+
+  | Campo horizontal | Cabeza en el modelo de 256 px | Celular en VGA (640 px) |
+  |---|---|---|
+  | 66° | 49 px | 57 px |
+  | 90° | 32 px | 37 px |
+  | 110° | 22 px | 26 px |
+
+- **Celular:** detector de objetos sobre un **recorte de la imagen VGA alrededor de las muñecas**, no sobre la imagen completa reducida, donde el celular quedaría en 10–15 px.
+- **Más características de la cámara:**
+  - enfoque fijo, sin autoenfoque;
+  - con filtro IR;
+  - módulo OV5640 de 24 pines compatible con ESP32-CAM;
+  - JPEG por hardware del sensor.
+- **Consecuencia para el experimento 01:** la posición relevante es la del robot sobre la mesa, **frente al niño o en diagonal, a la altura de la mesa y a 40–80 cm**. La prueba de perfil queda como comparación.
+
+**18 oct 2026: resultados del experimento 01 y semana 2**
+- Se grabó **frente** (648 s) y **diagonal ~45° a ~50 cm, altura de mesa** (406 s) en la MP257 (`data/exp01_20261018_*_{frente,diagonal}_stai.csv`). No se grabó perfil: ya no es una posición posible para el robot.
+- **Decisión: cámara en diagonal (~45°).** Rasgos más confiables ahí (AUC frente a escribir/leer):
+  - `head_pitch_deg` se puede calcular en el 91 % de los cuadros (de frente, solo en el 46 %);
+  - pensando: `head_pitch_deg` 0.99 y `nose_drop` 0.98 (de frente, 0.88);
+  - mirando a un lado: `nose_drop` 0.97, `head_height` 0.96 y `eye_balance` 0.91;
+  - la línea base es más homogénea: escribir y leer se parecen más (AUC de `head_pitch` 0.67, contra 0.93 de frente).
+- **Muñecas casi invisibles** con la cámara a la altura de la mesa (0.4 % de los cuadros escribiendo en diagonal y 13 % de frente). Los rasgos `wrist_*` no sirven para la línea base; las separaciones altas que reporta `analyze_exp01.py` vienen de muy pocos cuadros.
+- **El celular no se distingue con pose** en ninguna de las dos posiciones. RF-02 depende del detector de objetos sobre un recorte: pasa de *opcional* a **obligatorio en la semana 3**.
+- **"Cabeza sobre los brazos" se parece a "escribir"** desde la altura de la mesa: la mascota no lo detecta en 30 s. SOMNOLIENTO queda como regla de duración (cabeza baja y quieta ≥ 60 s), sin validar todavía con datos.
+- **Semana 2 implementada** (`window.py`, `baseline.py`, `states.py`, `pipeline.py`, `scripts/replay_session.py`):
+  - ventanas de 10 s con salto de 2 s; el vector de cada ventana es la mediana por rasgo;
+  - 8 rasgos candidatos: `head_pitch_deg`, `nose_drop`, `head_height`, `nose_ear_dx`, `eye_balance`, `n_face_pts`, `nose_conf` (nuevo) y `motion_head`; la calibración descarta los que aparecen en menos del 60 % de los cuadros;
+  - μ y Σ se estiman con los cuadros de 90 s, con recorte robusto del 10 %, contracción a la diagonal del 0.2 y piso de varianza por rasgo;
+  - umbral = 1.3 × p99 de las distancias de las ventanas de calibración (mínimo 1.5);
+  - estados: AUSENTE (presencia < 0.3, sale con > 0.7), celular, PENSANDO < 15 s, DUDA de 15 a 35 s, DISTRAÍDO ≥ 35 s o con d > 2·umbral sostenido 6 s; histéresis de salida a 0.8·umbral.
+- **Resultado del replay en diagonal:** 0 falsas alarmas (solo 1.7 min de concentrado después de calibrar, insuficiente para validar RNF-04); pensando → DUDA a los 22 s; mirando a un lado → DUDA a los 18 s; ausente a los 11 s; celular y cabeza abajo no se detectan. De frente: umbral 9.4 y 1 falsa alarma en 4.7 min.
+- **Pendiente para el equipo:** RNF-03 (< 10 s) choca con la tolerancia de PENSANDO (15 s). Propuesta: < 10 s para celular y ausencia, y < 20 s (con DUDA) para la mirada.
+
+**1 nov 2026: ESP32-CAM transmitiendo (V8)**
+- Firmware `firmware_sentidos/camara_stream/`: **MJPEG por HTTP** en `http://camara-mascota.local:81/stream` (VGA, calidad 12, tope 10 fps, `CAMERA_GRAB_LATEST`), más `/capture` y `/status`; mDNS y **OTA** por Wi-Fi.
+  - Se eligió HTTP/MJPEG en vez de UDP: no hay que fragmentar los JPEG y en la MP257 basta con un lector de HTTP.
+- **El módulo que traía la placa es un OV2640 (PID 0x26), no un OV5640.** El OV5640 de ~100° llega el 2 nov; el firmware detecta el sensor solo y no hay que cambiar código.
+- **Medido desde la laptop** (hotspot 2.4 GHz, RSSI −65 a −70 dBm, 60 s): **9.1 fps a 640×480, 0 cortes**, ~9 KB por cuadro, intervalo p50 99 ms y p95 153 ms (un hueco aislado de 2.7 s), chip a 50 °C.
+- `camera.py` acepta `--src http://...`. Tiene su propio lector MJPEG (urllib + `cv2.imdecode`) porque el OpenCV de la placa podría no traer FFmpeg. Solo decodifica el cuadro que se pide (la cámara manda 10 fps y la visión usa 2). Reconecta solo si se corta el stream.
+  - Prueba en la laptop: antigüedad media del cuadro de 57 ms; pose con tflite a 2 fps sobre el stream, de punta a punta.
+- **La base ESP32-CAM-MB**: al abrir el puerto serie o después de grabar por USB, la placa se queda en modo de grabación; hay que desconectar y reconectar el USB. No afecta al robot: ahí la placa va sin base MB, se alimenta a 5 V y se actualiza por OTA.
+- Pendiente: probar desde la `mp1` (necesita estar en la misma red; con el router de viaje) y repetir la medición con el OV5640.
+
+**1 nov 2026: detector de libro y celular (V3, parte de la PC)**
+- ST solo publica en `tflite` los YOLO de detección de personas (`coco-person`). Los de COCO-80 están en **ONNX INT8 (YOLO26, 256 y 320)**: se usa `yolo26_320_qdq_int8_od_coco_80.onnx` con onnxruntime en la PC. Las etiquetas del propio modelo confirman `cell phone`=67 y `book`=73.
+- Salida `[1, 84, 2100]`: cajas (cx, cy, w, h) **normalizadas 0–1** + 80 puntajes, sin NMS (el NMS se hace en `detector.py`).
+- Se corre sobre el cuadro completo y sobre la zona de trabajo (desde los hombros hacia abajo; sin pose, la franja inferior central). Tiempo en la laptop: 41 ms p50 con ambas vistas.
+- Pendiente: V2 con libro real; V1 (qué trae X-LINUX-AI) y el backend `stai`.
+
+**7 nov 2026: red de desarrollo sin internet (V8.1)**
+- **Decisión: red de desarrollo = SoftAP de la ESP32-CAM + Ethernet laptop↔placa; red de la demo = por decidir (SoftAP o router de viaje).** Motivo: la ESP32-CAM no alcanza el Wi-Fi del módem y la red cámara↔placa no necesita internet.
+  - Firmware `camara_stream`: si `secrets.h` define `AP_SSID`, crea `mascota-cam` (WPA2, canal 6, 192.168.4.1, máx. 4 clientes). `/status` reporta modo, IP, clientes y RSSI de cada cliente. Sin cambios en resolución, calidad, fps ni `CAMERA_GRAB_LATEST`. Con AP, el OTA solo se puede hacer desde un cliente del AP (la placa).
+  - Cable: laptop `enp108s0` perfil NM `cable-mp1` 192.168.1.2/24 sin gateway; placa `end0` 192.168.1.1/24 (ya venía en `01-default-static.network`, no se tocó). `ssh mp1c`, ping 0.5 ms.
+  - Placa: bloque `mascota-cam` con `priority=10` agregado a `wpa_supplicant-wlan0.conf` (respaldo `.bak`); la red del módem se queda como respaldo.
+- **Mediciones pendientes:** la ESP32-CAM de reemplazo no responde por serie (0 bytes del ROM al presionar RST; esptool "No serial data received"). Falta medir voltajes 5V/3V3 o probar otro módulo.
+- **El OV5640 no se puede conectar directo a la MP257F-DK:** el módulo de la ESP32-CAM es DVP paralelo (FPC de 24 pines) y la DK solo trae conector de cámara MIPI CSI-2. Haría falta adaptador, cableado de ~12 señales y cambiar el device tree; no vale la pena para la entrega. **Mientras tanto la visión se desarrolla en la laptop (webcam integrada, backend tflite + detector ONNX)** y en la placa con webcam USB.
+
+**7 nov 2026: visión completa en vivo (`scripts/mascota_vivo.py`)**
+- Une pose + detector (celular/libro) + `AttentionPipeline` y muestra/imprime el estado. Funciona en la laptop (tflite + ONNX) y en la placa (stai en NPU + ONNX en CPU, webcam USB `/dev/video7`).
+- **El detector ONNX en CPU de la placa es lento:** ~250–300 ms por vista solo, ~480 ms con la pose corriendo (p95 680 ms). En serie bajaba el ciclo a ~1.2 fps (693 ms p50 con dos vistas).
+- **Decisión: detector en un hilo aparte**, sobre el cuadro más reciente, alternando cuadro completo y zona de trabajo. La pose se mantiene en 2 fps (37 ms p50, 67 ms p95 en la NPU); el resultado del celular se renueva ~cada 1 s, suficiente para la regla de 10 s.
+- Pendiente: compilar el YOLO26 a NBG para la NPU (V1) si la CPU saturada afecta a otras tareas.
