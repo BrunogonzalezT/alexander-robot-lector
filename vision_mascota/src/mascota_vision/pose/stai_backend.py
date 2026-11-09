@@ -38,6 +38,7 @@ class StaiPose(PoseBackend):
         from stai_mpu import stai_mpu_network  # solo existe en la placa
         path = find_board_model() if model in (None, "auto") else model
         print(f"[stai] modelo: {path}  (NPU={'sí' if hw else 'no'})")
+        self.model_path = str(path)
         self.net = stai_mpu_network(model_path=path, use_hw_acceleration=hw)
         self.conf, self.iou = conf, iou
 
