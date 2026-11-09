@@ -131,6 +131,20 @@
   - Flotante vs INT8 (12 cm): `book` en libro_inclinado 0.17 vs 0.12 (mediana); libro_sostenido 0.03 vs 0.12; celular en la mano 0.86 vs 0.81. Sin diferencia sistemática.
   - **El libro plano y el celular sobre la mesa no entran en el cuadro ni a 12 ni a 20 cm:** en ambas alturas la cámara apuntaba horizontal (la cabeza tocando el borde superior, la mesa como una franja en el borde inferior). Subir la cámara sin inclinarla no cambió nada: **el problema es la inclinación, no la altura**. Falta probar con la cámara inclinada hacia abajo (~15–25°) para que la mesa ocupe el tercio inferior.
 - **Conclusiones (por decidir con el equipo):** el celular en la mano se detecta bien a ambas alturas (100 % ≥ 0.25) → la regla dura de celular es viable. `book` con umbral 0.25 no funciona; a 0.10 detecta el libro sostenido/inclinado en 54–100 % de los cuadros sin falsos en `vacio` (30 filas). El libro plano y el celular en la mesa no son detectables con la cámara horizontal.
+- **Intento 3: cámara inclinada ~20° hacia abajo, 12 cm** (`data/v2_libro_incl.csv`, umbral 0.25):
+
+| Caso | Filas | Conf. mediana | Detectado ≥ 0.25 | Nota |
+|---|---|---|---|---|
+| libro_plano | 9 | 0.34 | 78 % | ahora sí entra en el cuadro |
+| libro_inclinado | 9 | 0.16 | 44 % | |
+| libro_sostenido | 8 | 0.00 | 0 % | el libro sube y se sale por arriba |
+| celular_mesa | 12 | 0.00 | 0 % | visible (~200×50 px), pero no se reconoce como `cell phone` (máx. 0.12) |
+| celular_mano | 12 | 0.12 | 8 % | peor que horizontal (100 %) |
+| vacio | 14 | 0.00 | 0 % falsos | |
+
+  - **Con ~20° la cabeza queda fuera del cuadro:** el borde superior corta a la altura de la barbilla; la pose ve a la persona en el 100 % de los cuadros pero con **0 puntos de la cara** (`head_pitch_deg` válido en 0 %). Sin cabeza no hay rasgos para la línea base: **esta inclinación no sirve**.
+  - Conclusión: con esta webcam a ~50 cm **no caben la cabeza y la mesa a la vez**. El libro plano sí es detectable cuando se ve (0.34), pero ganar la mesa cuesta la cabeza.
+- **Decisión pendiente (equipo):** priorizar la cabeza (la pose es el núcleo de la propuesta B) y usar `book` solo como evidencia a favor cuando el libro está sostenido o inclinado; o bien alejar la cámara / usar una lente más abierta (80–100°, como se recomendó para el OV5640) y repetir.
 - **Nitidez de esta webcam:** enfocada 219–604 en escena de escritorio (145 cuadros); desenfocada ≈ 3. Se usa ≥ 200 como "nítido" en `test_libro.py`.
 
 **8 nov 2026: herramientas del experimento 02 (V4)**
