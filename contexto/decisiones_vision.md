@@ -110,22 +110,28 @@
   - Código correcto: `names[73]='book'` en los metadatos del modelo; salida `[84, N]` = 4 de caja + 80 clases; `person` en la fila 4 da 0.94.
   - Cuantización descartada: el YOLO26n **flotante** (ultralytics 8.4.208, `imgsz=320`) da lo mismo que el INT8 de ST. En COCO val2017 #632 (librero nítido): `book` 0.12 vs 0.12; en flotante a 640, 0.22. ST no publica el YOLO26 COCO-80 en flotante (solo `coco-person`).
   - **`book` es una clase débil en YOLO26n incluso con imágenes limpias.**
-- **Intento 2 (válido, solo 12 cm):** enfocada (nitidez p50 326, rango 258–604). Umbral 0.25 / 0.10:
+- **Intento 2 (válido):** enfocada (nitidez p50 313 a 12 cm y 345 a 20 cm; mínimo 219). `data/v2_libro_b.csv`. Umbral 0.25 / 0.10:
 
-| Caso (12 cm) | Filas | Conf. mediana | Detectado ≥ 0.25 | Detectado ≥ 0.10 | Caja mediana px |
-|---|---|---|---|---|---|
-| celular_mano | 8 | 0.84 | 100 % | 100 % | 137×195 |
-| celular_mesa | 12 | 0.00 | 0 % | 0 % | 50×65 |
-| libro_inclinado | 9 | 0.12 | 0 % | 78 % | 324×288 |
-| libro_plano | 5 | 0.00 | 0 % | 0 % | — |
-| libro_sostenido | 7 | 0.09 | 14 % | 43 % | 397×359 |
-| vacio (falsos) | 9 | 0.00 | 0 % | 0 % | — |
+| Caso | Altura | Filas | Conf. mediana | Detectado ≥ 0.25 | Detectado ≥ 0.10 | Caja mediana px |
+|---|---|---|---|---|---|---|
+| celular_mano | 12 cm | 18 | 0.79 | 100 % | 100 % | 151×172 |
+| celular_mesa | 12 cm | 17 | 0.00 | 0 % | 0 % | 50×65 |
+| libro_inclinado | 12 cm | 14 | 0.12 | 0 % | 64 % | 315×279 |
+| libro_plano | 12 cm | 10 | 0.00 | 0 % | 0 % | — |
+| libro_sostenido | 12 cm | 17 | 0.16 | 35 % | 65 % | 443×378 |
+| vacio | 12 cm | 22 | 0.00 | 0 % (falsos) | 0 % (falsos) | — |
+| celular_mano* | 20 cm | 6 | 0.66 | 100 % | 100 % | — |
+| celular_mesa* | 20 cm | 6 | 0.00 | 0 % | 0 % | — |
+| libro_inclinado | 20 cm | 6 | 0.14 | 0 % | 100 % | 200×183 |
+| libro_plano | 20 cm | 8 | 0.00 | 0 % | 0 % | — |
+| libro_sostenido | 20 cm | 13 | 0.12 | 8 % | 54 % | 410×383 |
+| vacio | 20 cm | 8 | 0.00 | 0 % (falsos) | 0 % (falsos) | — |
 
-  - Flotante vs INT8 en estos cuadros: `book` en libro_inclinado 0.17 vs 0.12 (mediana); libro_sostenido 0.03 vs 0.12; el celular en la mano, 0.86 vs 0.81. Sin diferencia sistemática.
-  - **A 12 cm el libro plano y el celular sobre la mesa quedan en el borde inferior del cuadro** (la mesa se ve casi de canto): confirma el riesgo de §7.3.
-  - Falta la medición a ~20 cm con la cámara inclinada hacia abajo.
-- **Conclusiones (por decidir con el equipo):** el celular en la mano se detecta bien → la regla dura de celular es viable. `book` con umbral 0.25 no funciona; a 0.10 detecta el libro sostenido/inclinado a veces sin falsos en `vacio` (muestra chica: 9 filas). El libro plano a 12 cm no es detectable por geometría.
-- **Nitidez de esta webcam:** enfocada ≥ 250 en escena de escritorio; < 50 = desenfocada. Se usa ≥ 200 como "nítido" en `test_libro.py`.
+  \* En el CSV las 12 filas de 20 cm dicen `celular_mesa`, pero en los cuadros 6–11 el celular está **en la mano** (verificado a ojo; conf. 0.27–0.66). El CSV crudo no se modificó.
+  - Flotante vs INT8 (12 cm): `book` en libro_inclinado 0.17 vs 0.12 (mediana); libro_sostenido 0.03 vs 0.12; celular en la mano 0.86 vs 0.81. Sin diferencia sistemática.
+  - **El libro plano y el celular sobre la mesa no entran en el cuadro ni a 12 ni a 20 cm:** en ambas alturas la cámara apuntaba horizontal (la cabeza tocando el borde superior, la mesa como una franja en el borde inferior). Subir la cámara sin inclinarla no cambió nada: **el problema es la inclinación, no la altura**. Falta probar con la cámara inclinada hacia abajo (~15–25°) para que la mesa ocupe el tercio inferior.
+- **Conclusiones (por decidir con el equipo):** el celular en la mano se detecta bien a ambas alturas (100 % ≥ 0.25) → la regla dura de celular es viable. `book` con umbral 0.25 no funciona; a 0.10 detecta el libro sostenido/inclinado en 54–100 % de los cuadros sin falsos en `vacio` (30 filas). El libro plano y el celular en la mesa no son detectables con la cámara horizontal.
+- **Nitidez de esta webcam:** enfocada 219–604 en escena de escritorio (145 cuadros); desenfocada ≈ 3. Se usa ≥ 200 como "nítido" en `test_libro.py`.
 
 **8 nov 2026: herramientas del experimento 02 (V4)**
 - `scripts/record_exp02.py`: 2 fps, guion de §7.7 en pantalla (instrucción, cuenta regresiva, aviso "Ahora sigue" 5 s antes), etiqueta del guion corregible con `l c m a s x` (dura hasta el siguiente paso; `g` regresa al guion; ESPACIO pausa = `x`), `--libre`, `--prueba-min`. CSV: 8 rasgos de cabeza + presencia + mejor `book`/`cell phone` (conf. y caja **normalizada 0–1**, vista) + tiempos + 17 puntos clave normalizados; se saltan cuadros repetidos. JSON aparte: id `P\d\d`, estatura, cámara (altura, distancia, ángulo, dispositivo), backends, git hash, `fin_por`. Sin imágenes salvo `--save-frames` (aviso en pantalla).
