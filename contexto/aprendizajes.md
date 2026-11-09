@@ -36,3 +36,8 @@ Conceptos clave del proyecto, en pocas líneas. Claude agrega viñetas al cerrar
 - **Nitidez = varianza del Laplaciano:** el Laplaciano resalta bordes; si la imagen está borrosa casi no hay bordes y la varianza es baja (aquí 3 desenfocada vs ~300 enfocada). Sirve para revisar el enfoque antes de grabar.
 - **Separar causas con controles:** para saber si fallaba la cámara, el código o la cuantización se cambió una cosa a la vez: imagen limpia de COCO (descarta la cámara), mismo modelo en flotante (descarta la cuantización), índices verificados con los metadatos (descarta el código).
 - **Clase débil:** aunque un modelo "conozca" una clase, su confianza puede ser baja siempre (`book` ≈ 0.1–0.2 en YOLO26n). El umbral se ajusta por clase y se mide con casos vacíos para controlar los falsos positivos.
+
+## Experimento 02: grabación (8 nov 2026)
+- **Reloj monotónico:** para programar "cada 0.5 s" se usa `time.monotonic()`, que nunca salta hacia atrás; la hora del sistema puede cambiar si NTP la corrige y descuadra los tiempos.
+- **Latencia humana en etiquetas por guion:** la persona tarda 2–5 s en hacer lo que pide la pantalla, así que los primeros segundos de cada paso tienen etiqueta "equivocada". Se descartan al analizar en vez de corregirlos a mano.
+- **Encuadre como decisión de diseño:** con una sola cámara de campo angosto no caben cabeza y mesa; se prioriza la señal principal (pose de la cabeza) y el detector queda como evidencia auxiliar.
