@@ -144,7 +144,7 @@
 
   - **Con ~20° la cabeza queda fuera del cuadro:** el borde superior corta a la altura de la barbilla; la pose ve a la persona en el 100 % de los cuadros pero con **0 puntos de la cara** (`head_pitch_deg` válido en 0 %). Sin cabeza no hay rasgos para la línea base: **esta inclinación no sirve**.
   - Conclusión: con esta webcam a ~50 cm **no caben la cabeza y la mesa a la vez**. El libro plano sí es detectable cuando se ve (0.34), pero ganar la mesa cuesta la cabeza.
-- **Decisión pendiente (equipo):** priorizar la cabeza (la pose es el núcleo de la propuesta B) y usar `book` solo como evidencia a favor cuando el libro está sostenido o inclinado; o bien alejar la cámara / usar una lente más abierta (80–100°, como se recomendó para el OV5640) y repetir.
+- **Decisión (8 nov, Bruno): opción 1, priorizar la cabeza.** Cámara horizontal (≤ 5°), cabeza completa con margen arriba; `book` solo como evidencia a favor (sostenido/inclinado), sin regla dura de `sin_libro`; la regla dura del celular se mantiene. Exp02 se graba así: 12 cm, ~50 cm, diagonal 45°. Alternativa descartada por ahora: alejar la cámara / lente de 80–100° (se puede reevaluar con el OV5640).
 - **Nitidez de esta webcam:** enfocada 219–604 en escena de escritorio (145 cuadros); desenfocada ≈ 3. Se usa ≥ 200 como "nítido" en `test_libro.py`.
 
 **8 nov 2026: herramientas del experimento 02 (V4)**
@@ -152,3 +152,12 @@
 - `scripts/replay_frames.py`: carpeta de cuadros como cámara (PC o placa) con el mismo `Procesador`; hereda los parámetros del JSON de la sesión. **La comparación PC vs NPU válida es replay contra replay** (ambos sobre los mismos JPEG).
 - `--src auto`: elige la webcam USB externa por sysfs (no hace falta `v4l2-ctl`).
 - **Diferencia conocida con el sistema en vivo:** la grabación corre las dos vistas del detector en cada cuadro con conf ≥ 0.05; `mascota_vivo.py` las alterna en un hilo. Al ajustar `book_frac`/`phone_frac` (V5) hay que simular la alternancia.
+
+**8 nov 2026: pruebas de `record_exp02` (estado del experimento 02)**
+- Encuadre elegido: cámara horizontal, 12 cm, ~50 cm, diagonal 45°, webcam USB `/dev/video1` 640×480, pose tflite + detector onnx.
+- 2 pruebas de 2 min (`20261108_P01_prueba`, `_prueba_2`) y 1 de teclas (`_prueba_teclas`), todas en `data/exp02/` (solo pruebas, **no entran a `split.json`**). Resultado: CSV de 85 columnas legible, **2.00 filas/s**, 0 cuadros repetidos, cómputo p50 ~53 ms / p95 ~81 ms, 10/10 pasos, etiquetas cambian < 0.4 s después de cada cambio de paso. Teclas `m` y ESPACIO (pausa → `x`, cuenta del paso congelada) verificadas.
+- Cara presente en 95–100 % de los pasos de lectura. `head_height` vacío en 30–43 % de cuadros (hombros tapados por la mesa/libro).
+- Reacción humana: ~2.5–5 s de retraso al cambiar de paso (ausente → regreso). **Propuesta:** descartar los primeros 3 s de cada paso al analizar (no al grabar). Pendiente confirmar.
+- Celular en la mano débil en el paso `celular` (máx. 0.12 / 0.34, contra 100 % en V2); pasos de 6 s, revisar en la sesión real.
+- `--prueba-min 1` deja pasos de 6 s: demasiado rápido para seguirlo; para pruebas usar ≥ 2 min.
+- **Falta:** sesión real P01 (guion 700 s con `--save-frames`), sesiones de los demás participantes, `split.json` (paso 3) y V5.

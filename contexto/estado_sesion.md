@@ -1,3 +1,25 @@
+# Actualización (8 nov 2026, noche): experimento 02 listo para grabar
+## Hecho hoy
+- Commits `cbce63d`…`79ff789`: `test_libro.py` (V2), `record_exp02.py` + `exp02.py` + `replay_frames.py` (V4), `--src auto` por sysfs, 78 pruebas pasan.
+- V2 terminado (ver `decisiones_vision.md`): celular en la mano 100 %; libro sostenido/inclinado 54–100 % a umbral 0.10; libro plano y celular en la mesa fuera de cuadro con cámara horizontal; inclinada 20° sale la cabeza. **Decisión: opción 1, priorizar la cabeza** (cámara horizontal, `book` solo evidencia a favor).
+- Pruebas de `record_exp02` OK (2.00 filas/s, etiquetas y teclas verificadas). Archivos de prueba en `data/exp02/*prueba*` (no van al split).
+- venv flotante YOLO26 en el scratchpad (temporal, puede borrarse).
+
+## Siguiente, en orden (9 nov)
+1. **Sesión real P01** (~12 min, con imágenes; cambiar 170 por la estatura real):
+   `cd vision_mascota && .venv/bin/python scripts/record_exp02.py --participante P01 --sesion guion --altura-persona 170 --cam-altura 12 --cam-dist 50 --save-frames --notas "sesión real, cámara horizontal"`
+   Clic en la ventana antes de usar teclas; no presionar `q`.
+2. Revisar el CSV de P01; `replay_frames.py --src data/exp02/20261109_P01_guion_frames/` en la PC (luego en la placa para PC vs NPU).
+3. Sesiones P02–P04 (sin `--save-frames`), mismo encuadre. Luego probador + auditor y "Entrega V4".
+4. Paso 3: `data/exp02/split.json` (ajuste/prueba; Bruno dice quién va en cada uno) con el candado en código.
+5. Paso 4 (V5): `book_frac`, `phone_frac`, `presence_frac` en `window.py`.
+
+## Preguntas abiertas
+- ¿Descartar los primeros 3 s de cada paso al analizar? (propuesta: sí)
+- ¿Simular la alternancia de vistas de `mascota_vivo` en V5?
+- ¿Qué número de RNF es privacidad (RNF-06 en CLAUDE.md vs RNF-04/05 en §9)?
+- Grupo B (placa): `--src auto` debe exigir USB; detector en serie lento; `--det-backend stai` sin implementar.
+
 # Actualización (7 nov 2026, noche) — V8.1 red sin internet
 - Firmware `camara_stream` con modo SoftAP `mascota-cam` (192.168.4.1, canal 6, WPA2; clave en `secrets.h`). Compila. **Sin grabar:** la ESP32-CAM nueva no responde por serie (0 bytes al presionar RST, esptool "No serial data received"). Revisar LED rojo, asiento y modelo, o probar el módulo viejo en la base.
 - Cable laptop↔placa listo: laptop `enp108s0` perfil `cable-mp1` 192.168.1.2/24; placa `end0` 192.168.1.1 (de `01-default-static.network`, sin tocar). `ssh mp1c`.
