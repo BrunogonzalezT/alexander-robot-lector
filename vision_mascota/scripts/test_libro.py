@@ -138,10 +138,10 @@ def main():
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
             cv2.putText(vis, f"libro {b[0]:.2f}  celular {p[0]:.2f}", (8, 46),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
-            # nitidez (varianza del Laplaciano): < 20 = borrosa; enfocada suele dar > 100
+            # nitidez (varianza del Laplaciano): esta webcam enfocada da 250-600; < 50 = desenfocada
             nit = cv2.Laplacian(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var()
             cv2.putText(vis, f"nitidez {nit:.0f}", (8, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
-                        (0, 255, 0) if nit >= 50 else (0, 0, 255), 2)
+                        (0, 255, 0) if nit >= 200 else (0, 0, 255), 2)
             if a.save_frames:
                 cv2.putText(vis, "GUARDANDO IMAGENES", (8, vis.shape[0] - 10),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 255), 2)
