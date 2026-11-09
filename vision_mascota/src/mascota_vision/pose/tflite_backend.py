@@ -28,6 +28,7 @@ class TFLitePose(PoseBackend):
         path = str(model or DEFAULT_MODEL)
         if not Path(path).exists():
             raise FileNotFoundError(f"No existe {path}. Ejecuta: bash scripts/get_models.sh")
+        self.model_path = str(path)
         self.it = _load_interpreter(path, threads)
         self.it.allocate_tensors()
         self.inp = self.it.get_input_details()[0]

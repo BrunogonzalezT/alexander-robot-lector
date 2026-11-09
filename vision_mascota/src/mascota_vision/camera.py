@@ -82,6 +82,90 @@ class HttpMjpegCapture:
         self._resp = None
 
 
+IMG_EXT = (".jpg", ".jpeg", ".png")
+
+
+class FrameFolder:
+    """Carpeta de cuadros (los de --save-frames) leída como cámara, en orden de nombre.
+
+    Interfaz tipo cv2.VideoCapture. `name` es el archivo del último cuadro leído, para
+    poder unir resultados por número de cuadro (p. ej. 000123.jpg -> cuadro 123).
+    """
+
+    def __init__(self, path: str, fps: float = 2.0):
+        from pathlib import Path
+        self.files = sorted(p for p in Path(path).iterdir() if p.is_file() and p.suffix.lower() in IMG_EXT)
+        if not self.files:
+            raise RuntimeError(f"La carpeta '{path}' no tiene imágenes {IMG_EXT}")
+        self.i, self.fps, self.name = 0, fps, None
+
+    def isOpened(self) -> bool:
+        return True
+
+    def read(self):
+        while self.i < len(self.files):
+            p = self.files[self.i]
+            self.i += 1
+            img = cv2.imread(str(p))
+            if img is not None:
+                self.name = p.name
+                return True, img
+        return False, None
+
+    def get(self, prop):
+        if prop == cv2.CAP_PROP_FPS:
+            return self.fps
+        return 0.0
+
+    def __len__(self):
+        return len(self.files)
+
+    def release(self):
+        pass
+
+
+def _is_dir(src: str) -> bool:
+    import os
+    return os.path.isdir(src) and not src.startswith("/dev/")
+
+
+def list_cameras() -> list[dict]:
+    """Cámaras V4L2 según sysfs: nodo, nombre, índice de interfaz y si el USB es removible.
+
+    No necesita v4l2-ctl. `removable == 'fixed'` = cámara integrada de la laptop.
+    """
+    import glob
+    import os
+    out = []
+    for v in sorted(glob.glob("/sys/class/video4linux/video*"), key=lambda s: int(re.sub(r"\D", "", s) or 0)):
+        def rd(p):
+            try:
+                with open(p) as f:
+                    return f.read().strip()
+            except OSError:
+                return ""
+        dev = os.path.realpath(os.path.join(v, "device"))
+        usb = os.path.dirname(dev)                 # .../1-8:1.0 -> .../1-8
+        out.append({"dev": "/dev/" + os.path.basename(v), "name": rd(os.path.join(v, "name")),
+                    "index": rd(os.path.join(v, "index")),
+                    "removable": rd(os.path.join(usb, "removable")),
+                    "usb": os.path.basename(usb)})
+    return out
+
+
+def resolve_source(src: str) -> str:
+    """'auto' -> la primera webcam USB EXTERNA (no integrada), nodo de captura (index 0)."""
+    if src != "auto":
+        return src
+    cams = list_cameras()
+    ext = [c for c in cams if c["index"] in ("0", "") and c["removable"] != "fixed"]
+    if not ext:
+        desc = "; ".join(f"{c['dev']} {c['name']} ({c['removable'] or '?'})" for c in cams) or "ninguna"
+        raise RuntimeError(f"--src auto: no hay webcam USB externa. Cámaras vistas: {desc}")
+    print(f"[cam] auto -> {ext[0]['dev']} ({ext[0]['name']}, USB {ext[0]['usb']})")
+    return ext[0]["dev"]
+
+
 def _is_device(src: str) -> bool:
     return src.isdigit() or src.startswith("/dev/video")
 
@@ -135,6 +219,11 @@ def _candidates(src: str, width: int, height: int):
 
 
 def open_source(src: str, width: int, height: int, verbose: bool = True):
+    if _is_dir(src):
+        cap = FrameFolder(src)
+        if verbose:
+            print(f"[cam] carpeta de cuadros: {src} ({len(cap)} imágenes)")
+        return cap
     if _is_net(src):
         try:
             cap = HttpMjpegCapture(src)
@@ -172,6 +261,7 @@ class LatestFrameCamera:
     MAX_FAILS = 50          # lecturas fallidas seguidas antes de rendirse (cámaras en vivo)
 
     def __init__(self, src: str = "0", width: int = 640, height: int = 480):
+        src = resolve_source(src)
         self.src = src
         self.cap = open_source(src, width, height)
         self.is_net = _is_net(src)
