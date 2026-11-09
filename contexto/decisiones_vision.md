@@ -103,3 +103,32 @@
 - **El detector ONNX en CPU de la placa es lento:** ~250–300 ms por vista solo, ~480 ms con la pose corriendo (p95 680 ms). En serie bajaba el ciclo a ~1.2 fps (693 ms p50 con dos vistas).
 - **Decisión: detector en un hilo aparte**, sobre el cuadro más reciente, alternando cuadro completo y zona de trabajo. La pose se mantiene en 2 fps (37 ms p50, 67 ms p95 en la NPU); el resultado del celular se renueva ~cada 1 s, suficiente para la regla de 10 s.
 - Pendiente: compilar el YOLO26 a NBG para la NPU (V1) si la CPU saturada afecta a otras tareas.
+
+**8 nov 2026: V2, prueba del libro a la altura del robot (webcam USB externa en la laptop, YOLO26 INT8 320, cuadro completo + zona)**
+- **Intento 1 (inválido):** imagen desenfocada (nitidez = varianza del Laplaciano, p50 **3**) y cámara apuntando hacia arriba (la mesa no entraba en el cuadro). `book` nunca pasó de 0.05; el libro borroso salía como `cell phone` (hasta 0.42). No sirve para decidir.
+- **Diagnóstico código / modelo / cuantización:**
+  - Código correcto: `names[73]='book'` en los metadatos del modelo; salida `[84, N]` = 4 de caja + 80 clases; `person` en la fila 4 da 0.94.
+  - Cuantización descartada: el YOLO26n **flotante** (ultralytics 8.4.208, `imgsz=320`) da lo mismo que el INT8 de ST. En COCO val2017 #632 (librero nítido): `book` 0.12 vs 0.12; en flotante a 640, 0.22. ST no publica el YOLO26 COCO-80 en flotante (solo `coco-person`).
+  - **`book` es una clase débil en YOLO26n incluso con imágenes limpias.**
+- **Intento 2 (válido, solo 12 cm):** enfocada (nitidez p50 326, rango 258–604). Umbral 0.25 / 0.10:
+
+| Caso (12 cm) | Filas | Conf. mediana | Detectado ≥ 0.25 | Detectado ≥ 0.10 | Caja mediana px |
+|---|---|---|---|---|---|
+| celular_mano | 8 | 0.84 | 100 % | 100 % | 137×195 |
+| celular_mesa | 12 | 0.00 | 0 % | 0 % | 50×65 |
+| libro_inclinado | 9 | 0.12 | 0 % | 78 % | 324×288 |
+| libro_plano | 5 | 0.00 | 0 % | 0 % | — |
+| libro_sostenido | 7 | 0.09 | 14 % | 43 % | 397×359 |
+| vacio (falsos) | 9 | 0.00 | 0 % | 0 % | — |
+
+  - Flotante vs INT8 en estos cuadros: `book` en libro_inclinado 0.17 vs 0.12 (mediana); libro_sostenido 0.03 vs 0.12; el celular en la mano, 0.86 vs 0.81. Sin diferencia sistemática.
+  - **A 12 cm el libro plano y el celular sobre la mesa quedan en el borde inferior del cuadro** (la mesa se ve casi de canto): confirma el riesgo de §7.3.
+  - Falta la medición a ~20 cm con la cámara inclinada hacia abajo.
+- **Conclusiones (por decidir con el equipo):** el celular en la mano se detecta bien → la regla dura de celular es viable. `book` con umbral 0.25 no funciona; a 0.10 detecta el libro sostenido/inclinado a veces sin falsos en `vacio` (muestra chica: 9 filas). El libro plano a 12 cm no es detectable por geometría.
+- **Nitidez de esta webcam:** enfocada ≥ 250 en escena de escritorio; < 50 = desenfocada. Se usa ≥ 200 como "nítido" en `test_libro.py`.
+
+**8 nov 2026: herramientas del experimento 02 (V4)**
+- `scripts/record_exp02.py`: 2 fps, guion de §7.7 en pantalla (instrucción, cuenta regresiva, aviso "Ahora sigue" 5 s antes), etiqueta del guion corregible con `l c m a s x` (dura hasta el siguiente paso; `g` regresa al guion; ESPACIO pausa = `x`), `--libre`, `--prueba-min`. CSV: 8 rasgos de cabeza + presencia + mejor `book`/`cell phone` (conf. y caja **normalizada 0–1**, vista) + tiempos + 17 puntos clave normalizados; se saltan cuadros repetidos. JSON aparte: id `P\d\d`, estatura, cámara (altura, distancia, ángulo, dispositivo), backends, git hash, `fin_por`. Sin imágenes salvo `--save-frames` (aviso en pantalla).
+- `scripts/replay_frames.py`: carpeta de cuadros como cámara (PC o placa) con el mismo `Procesador`; hereda los parámetros del JSON de la sesión. **La comparación PC vs NPU válida es replay contra replay** (ambos sobre los mismos JPEG).
+- `--src auto`: elige la webcam USB externa por sysfs (no hace falta `v4l2-ctl`).
+- **Diferencia conocida con el sistema en vivo:** la grabación corre las dos vistas del detector en cada cuadro con conf ≥ 0.05; `mascota_vivo.py` las alterna en un hilo. Al ajustar `book_frac`/`phone_frac` (V5) hay que simular la alternancia.

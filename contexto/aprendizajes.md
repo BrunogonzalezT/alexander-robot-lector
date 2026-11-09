@@ -31,3 +31,8 @@ Conceptos clave del proyecto, en pocas líneas. Claude agrega viñetas al cerrar
 - **systemd-networkd usa el primer archivo `.network` que coincide** (orden alfabético): un `05-...` no le gana a un `01-...` para la misma interfaz.
 - **DVP vs MIPI CSI-2:** DVP manda los píxeles en paralelo (8 cables de datos + relojes); CSI-2 en serie diferencial a alta velocidad. No son compatibles sin un puente.
 - **Hilo para la tarea lenta:** si la pose tarda 30 ms y el detector 500 ms, correrlos en serie hace que todo vaya al paso del lento. En un hilo aparte que siempre toma el cuadro más nuevo, la pose sigue a 2 fps y el detector "se pone al día" cuando puede.
+
+## V2: libro y celular (8 nov 2026)
+- **Nitidez = varianza del Laplaciano:** el Laplaciano resalta bordes; si la imagen está borrosa casi no hay bordes y la varianza es baja (aquí 3 desenfocada vs ~300 enfocada). Sirve para revisar el enfoque antes de grabar.
+- **Separar causas con controles:** para saber si fallaba la cámara, el código o la cuantización se cambió una cosa a la vez: imagen limpia de COCO (descarta la cámara), mismo modelo en flotante (descarta la cuantización), índices verificados con los metadatos (descarta el código).
+- **Clase débil:** aunque un modelo "conozca" una clase, su confianza puede ser baja siempre (`book` ≈ 0.1–0.2 en YOLO26n). El umbral se ajusta por clase y se mide con casos vacíos para controlar los falsos positivos.
