@@ -1,0 +1,20 @@
+{
+  "experimento": "exp02",
+  "decidido": "2026-11-12 (Bruno)",
+  "regla": "Umbrales y tiempos se ajustan SOLO con 'ajuste'. 'prueba' se mide una vez, con el código en commit, para RNF-01/RNF-02.",
+  "ajuste": [
+    "20261109_P01_guion",
+    "20261109_P02_guion",
+    "20261111_P03_guion",
+    "20261111_P04_guion"
+  ],
+  "prueba": {
+    "participantes": ["P05", "P06"],
+    "sesiones": [],
+    "nota": "Pendientes de grabar con la cámara del robot (ESP32-CAM OV5640)."
+  },
+  "fuera": {
+    "20261108_P01_guion": "intento cortado a los 113 s",
+    "*prueba*": "pruebas de record_exp02"
+  }
+}

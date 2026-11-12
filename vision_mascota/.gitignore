@@ -8,3 +8,7 @@ models/*.pt
 *.pt
 data/*
 !data/.gitkeep
+!data/exp02/
+data/exp02/*
+!data/exp02/split.json
+!data/exp02/aperturas_prueba.log
