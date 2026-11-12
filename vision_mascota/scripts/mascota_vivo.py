@@ -33,6 +33,7 @@ from mascota_vision.detector import create_detector, dibujar, resumen, zona_trab
 from mascota_vision.draw import draw_person  # noqa: E402
 from mascota_vision.features import FeatureExtractor  # noqa: E402
 from mascota_vision.pipeline import AttentionPipeline  # noqa: E402
+from mascota_vision.window import WindowParams, hits_from_dets  # noqa: E402
 from mascota_vision.pose import create_backend  # noqa: E402
 from mascota_vision.states import REACCIONES  # noqa: E402
 
@@ -105,7 +106,9 @@ def parse_args():
     ap.add_argument("--calib", type=float, default=90.0, help="segundos de calibración")
     ap.add_argument("--det", default="onnx", choices=["onnx", "stai", "no"], help="detector de objetos")
     ap.add_argument("--det-model", default=None)
-    ap.add_argument("--phone-conf", type=float, default=0.35, help="confianza mínima para contar celular")
+    ap.add_argument("--phone-conf", type=float, default=0.25, help="confianza mínima para contar celular")
+    ap.add_argument("--phone-max-area", type=float, default=0.08,
+                    help="área máxima de la caja del celular (fracción del cuadro); más grande = libro")
     ap.add_argument("--headless", action="store_true")
     ap.add_argument("--stream", type=int, default=0, help="puerto del visor MJPEG (0 = apagado)")
     ap.add_argument("--duration", type=float, default=0)
@@ -140,7 +143,8 @@ def main():
         streamer = MjpegServer(a.stream)
 
     fx = FeatureExtractor(a.kpt_thr)
-    pipe = AttentionPipeline(calib_s=a.calib, min_calib_frames=int(a.calib * a.fps * 0.5))
+    wp = WindowParams(phone_conf=a.phone_conf, phone_max_area=a.phone_max_area)
+    pipe = AttentionPipeline(calib_s=a.calib, min_calib_frames=int(a.calib * a.fps * 0.5), window_params=wp)
     log = None
     if a.log:
         (ROOT / "data").mkdir(exist_ok=True)
@@ -176,13 +180,15 @@ def main():
             feats, person = fx(people)
 
             dets, r = [], {"cell phone": 0.0, "book": 0.0}
+            ph_hit = bk_hit = None              # sin detector: no cuentan en phone_frac/book_frac
             if hilo:
                 hilo.enviar(frame, person)
                 dets, r = hilo.ultimo()
                 lat_det = hilo.ms
+                ph_hit, bk_hit = hits_from_dets(dets, frame.shape, wp)
             phone = r.get("cell phone", 0.0)
 
-            nuevo = pipe.push(ts - t0, feats, 1.0 if phone >= a.phone_conf else 0.0)
+            nuevo = pipe.push(ts - t0, feats, ph_hit, bk_hit)
             if nuevo is not None:
                 est, d, thr = nuevo, nuevo.d, nuevo.thr
                 if nuevo.estado != ultimo:
