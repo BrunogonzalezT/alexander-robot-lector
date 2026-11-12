@@ -20,7 +20,7 @@ import numpy as np
 from . import keypoints as K
 from .detector import COCO_BOOK, COCO_PHONE, detectar_vistas
 from .features import FeatureExtractor
-from .window import BASE_FEATURES
+from .window import BASE_FEATURES, DEFAULT_PARAMS, WindowParams, book_hit, phone_hit
 
 # Etiquetas por teclado (contexto 7.7)
 ETIQUETAS = {
@@ -203,3 +203,15 @@ def git_info(path: Path) -> dict:
             return ""
     h = run("rev-parse", "--short", "HEAD")
     return {"hash": h or None, "dirty": bool(run("status", "--porcelain", "--", ".")) if h else None}
+
+
+def hits_from_row(row: dict, p: WindowParams = DEFAULT_PARAMS) -> tuple[bool, bool]:
+    """(celular, libro) de una fila del CSV de exp02 (cajas normalizadas 0-1). Mismas reglas
+    que `window.hits_from_dets` en vivo."""
+    def f(k):
+        try:
+            return float(row.get(k))
+        except (TypeError, ValueError):
+            return math.nan
+    area = (f("phone_x2") - f("phone_x1")) * (f("phone_y2") - f("phone_y1"))
+    return phone_hit(f("phone_conf"), area, p), book_hit(f("book_conf"), p)

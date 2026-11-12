@@ -27,7 +27,7 @@ REACCIONES = {DUDA, DISTRAIDO, SOMNOLIENTO}     # estados en los que la mascota 
 class StateParams:
     absent_enter: float = 0.3      # presencia en la ventana por debajo de esto -> AUSENTE
     absent_exit: float = 0.7
-    phone_enter: float = 0.3       # fracción de cuadros con celular -> DISTRAÍDO
+    phone_enter: float = 0.15      # fracción de cuadros con celular -> DISTRAÍDO (exp02: 3 de 20)
     exit_ratio: float = 0.8        # histéresis: salir de anomalía con d < 0.8·thr
     t_think: float = 15.0          # tolerancia de PENSANDO (s)
     t_doubt: float = 20.0          # tiempo en DUDA antes de DISTRAÍDO (s)
