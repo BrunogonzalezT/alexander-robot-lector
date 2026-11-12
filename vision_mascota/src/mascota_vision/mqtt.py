@@ -58,7 +58,8 @@ def id_sesion(ts: float | None = None) -> str:
 class Sesion:
     """Aplica los comandos de control a la tubería.
 
-    - inicio: sesión nueva (tubería nueva = calibración nueva).
+    - inicio: sesión nueva (tubería nueva = calibración nueva). Se ignora si ya hay una
+      sesión activa: para reiniciar hay que mandar `fin` primero.
     - fin: se deja de evaluar y de publicar hasta el siguiente inicio.
     - pausa / reanuda: gestos del servo (§7.5); se reanuda `settle_s` después.
     """
@@ -80,6 +81,8 @@ class Sesion:
         """`t` = segundos de sesión (mismo reloj que `push`). Devuelve si cambió algo."""
         ahora = self._reloj()
         if cmd == "inicio":
+            if self.pipe is not None:       # doble clic o mensaje repetido: no tirar la calibración
+                return False
             self.pipe, self.t0, self.sesion = self._fabrica(), ahora, id_sesion(ahora)
             return True
         if self.pipe is None:
@@ -140,7 +143,7 @@ class Publicador:
 
     def _on_message(self, client, userdata, msg):
         cmd = parse_control(msg.payload)
-        if cmd:
+        if cmd and not getattr(msg, "retain", False):    # un comando retenido es viejo: se ignora
             self._cola.put(cmd)
 
     def comandos(self) -> list[str]:

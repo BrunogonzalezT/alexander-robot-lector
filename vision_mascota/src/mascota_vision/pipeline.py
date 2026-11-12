@@ -20,9 +20,11 @@ from .window import BASE_FEATURES, WindowAggregator, WindowParams, present_hit
 class AttentionPipeline:
     def __init__(self, calib_s: float = 90.0, min_calib_frames: int = 100,
                  window_s: float = 10.0, hop_s: float = 2.0, params: StateParams | None = None,
-                 window_params: WindowParams | None = None, min_span_s: float = 4.0):
+                 window_params: WindowParams | None = None, min_span_s: float = 4.0,
+                 min_calib_windows: int = 10):
         self.calib_s = calib_s
         self.min_calib_frames = min_calib_frames
+        self.min_calib_windows = min_calib_windows   # sin ventanas el umbral quedaría en el mínimo
         self.agg = WindowAggregator(window_s, hop_s, params=window_params or WindowParams())
         self.sm = ReadingStateMachine(params)
         self.window_s = window_s
@@ -45,6 +47,7 @@ class AttentionPipeline:
     def pausar(self, t: float):
         if self._pausa_desde is None:
             self._pausa_desde = t
+        self._reanuda_en = None             # una pausa nueva cancela un "reanuda" pendiente
 
     def reanudar(self, t: float, settle_s: float = 1.0):
         """Reanuda `settle_s` segundos después de `t` (la imagen tarda en estabilizarse)."""
@@ -92,7 +95,8 @@ class AttentionPipeline:
             self._calib_frames.append(WindowAggregator.frame_vector(feats))
         if w is not None and w.extra["span_s"] >= 0.8 * self.window_s and w.present_frac >= 0.7:
             self._calib_windows.append(w.x)
-        if self._activo >= self.calib_s and len(self._calib_frames) >= self.min_calib_frames:
+        if (self._activo >= self.calib_s and len(self._calib_frames) >= self.min_calib_frames
+                and len(self._calib_windows) >= self.min_calib_windows):
             self.baseline = fit_baseline(np.array(self._calib_frames), self._calib_windows, BASE_FEATURES)
         if w is None:
             return None

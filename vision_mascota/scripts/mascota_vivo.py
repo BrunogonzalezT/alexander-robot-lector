@@ -139,7 +139,7 @@ def main():
     if not a.headless and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         a.headless = True
     pose = create_backend(a.backend, a.model, conf=a.conf)
-    det = None if a.det == "no" else create_detector(a.det, a.det_model, conf=0.2)
+    det = None if a.det == "no" else create_detector(a.det, a.det_model, conf=0.05)   # igual que record_exp02; los umbrales van en WindowParams
     hilo = DetectorHilo(det) if det else None
     cam = LatestFrameCamera(a.src, a.width, a.height)
     print(f"[pose] {pose.name} | [det] {det.name if det else 'apagado'} | [cam] {a.src} {cam.resolution}")

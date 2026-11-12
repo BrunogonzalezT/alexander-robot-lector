@@ -20,6 +20,8 @@ def test_conjunto_por_nombre():
     assert S.conjunto("20261108_P01_guion.csv", SPLIT) == S.FUERA                        # intento cortado
     assert S.conjunto("20261108_P01_prueba_2.csv", SPLIT) == S.FUERA
     assert S.conjunto("vivo_x.csv", SPLIT) == S.FUERA
+    assert S.conjunto("20261109_P01_guion_b.csv", SPLIT) == S.FUERA                      # no es un derivado
+    assert S.conjunto("copia_20261120_P05_guion.csv", SPLIT) == S.FUERA
 
 
 def test_exigir_ajuste_rechaza_prueba_y_fuera():
@@ -37,6 +39,8 @@ def test_abrir_prueba_exige_commit_y_registra(tmp_path):
         S.abrir_prueba(r, "t", {"hash": None, "dirty": None}, SPLIT, tmp_path)
     with pytest.raises(S.CandadoError):                                   # no mezclar con ajuste
         S.abrir_prueba(r + ["20261109_P01_guion.csv"], "t", {"hash": "abc", "dirty": False}, SPLIT, tmp_path)
+    with pytest.raises(S.CandadoError):                                   # umbrales cambiados a mano
+        S.abrir_prueba(r, "t", {"hash": "abc", "dirty": False}, SPLIT, tmp_path, por_defecto=False)
     assert not (tmp_path / S.LOG_NAME).exists()
     S.abrir_prueba(r, "evaluar", {"hash": "abc", "dirty": False}, SPLIT, tmp_path)
     linea = (tmp_path / S.LOG_NAME).read_text().strip().split("\t")

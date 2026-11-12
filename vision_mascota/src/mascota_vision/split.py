@@ -48,10 +48,12 @@ def conjunto(ruta, split: dict | None = None) -> str:
     if not m:
         return FUERA
     sesion, participante = m.group(1), m.group(2)
+    resto = Path(ruta).stem[len(sesion):]
     # La persona manda: cualquier archivo de un participante de prueba es de prueba.
     if participante in split["prueba"]["participantes"] or sesion in split["prueba"]["sesiones"]:
         return PRUEBA
-    return AJUSTE if sesion in split["ajuste"] else FUERA
+    # Derivados válidos: solo los replays de los cuadros de esa sesión.
+    return AJUSTE if sesion in split["ajuste"] and (resto == "" or resto.startswith("_frames")) else FUERA
 
 
 def exigir_ajuste(rutas, split: dict | None = None) -> None:
@@ -66,9 +68,14 @@ def exigir_ajuste(rutas, split: dict | None = None) -> None:
 
 
 def abrir_prueba(rutas, quien: str, git: dict, split: dict | None = None,
-                 log_dir: Path | None = None) -> None:
-    """Permite medir con sesiones de prueba. `git` = exp02.git_info(ROOT)."""
+                 log_dir: Path | None = None, por_defecto: bool = True) -> None:
+    """Permite medir con sesiones de prueba. `git` = exp02.git_info(ROOT).
+    `por_defecto`: False si se pasó algún umbral por línea de comandos (no se permite:
+    la prueba se mide con los valores que están en el commit)."""
     split = split or cargar()
+    if not por_defecto:
+        raise CandadoError("Con --abrir-prueba no se pueden cambiar umbrales por línea de comandos: "
+                           "se mide con los valores por defecto del commit.")
     otras = [Path(r).name for r in rutas if conjunto(r, split) != PRUEBA]
     if otras:
         raise CandadoError(f"--abrir-prueba solo acepta sesiones de prueba; sobran: {', '.join(otras)}")

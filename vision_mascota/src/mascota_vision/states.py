@@ -85,10 +85,11 @@ class ReadingStateMachine:
         self.anom_since: float | None = None
         self.strong_since: float | None = None
         self.nobook_since: float | None = None
+        self._t_prev: float | None = None
 
     def desplazar(self, dt: float):
         """Corre los relojes `dt` s (una pausa no cuenta como tiempo mirando fuera)."""
-        for k in ("since", "anom_since", "strong_since", "nobook_since"):
+        for k in ("since", "anom_since", "strong_since", "nobook_since", "_t_prev"):
             v = getattr(self, k)
             if v is not None:
                 setattr(self, k, v + dt)
@@ -121,7 +122,15 @@ class ReadingStateMachine:
         # 3) Cabeza fuera de la línea base
         limite = thr * (p.exit_ratio if self.anom_since is not None else 1.0)
         con_libro = p.book_ok > 0 and book_frac >= p.book_ok
-        if d > limite and not con_libro:
+        dt = t - self._t_prev if self._t_prev is not None else 0.0
+        self._t_prev = t
+        if d > limite and con_libro:
+            # Se ve el libro: no escala, pero tampoco se borra lo acumulado (el reloj se
+            # congela), para que un libro que "parpadea" no reinicie la tolerancia.
+            if self.anom_since is not None:
+                self.anom_since += dt
+            self.strong_since = None
+        elif d > limite:
             if self.anom_since is None:
                 self.anom_since = t
             if d > p.strong_ratio * thr:

@@ -53,7 +53,7 @@ def main():
         sys.exit(f"No hay broker MQTT en {a.host}:{a.port}")
     ses = Sesion(AttentionPipeline, activa=not a.esperar_inicio)
     print(f"[mqtt] conectado a {a.host}:{a.port}; sesión {ses.sesion or '(esperando inicio)'}")
-    ultimo, t_ini, t_csv0, desfase = None, time.time(), None, 0.0
+    ultimo, t_ini, t_csv0, desfase, pausa_ctl = None, time.time(), None, 0.0, False
     with open(a.csv) as fh:
         for r in csv.DictReader(fh):
             t = _f(r["t"])
@@ -66,8 +66,15 @@ def main():
             for cmd in pub.comandos():
                 if cmd == "inicio":
                     desfase = t                          # la sesión nueva empieza en este cuadro
+                pausa_ctl = {"pausa": True, "reanuda": False, "fin": False}.get(cmd, pausa_ctl)
                 if ses.comando(cmd, t - desfase):
                     print(f"[control] t={t:.0f} s: {cmd}")
+            if r["etiqueta"] == "x":                     # pausa del guion = pausa de la tubería
+                if ses.activa:
+                    ses.pipe.pausar(t - desfase)
+                continue
+            if ses.activa and ses.pipe.en_pausa and not pausa_ctl:
+                ses.pipe.reanudar(t - desfase, 0.0)
             ph, bk = hits_from_row(r)
             e = ses.push(t - desfase, {k: _f(v) for k, v in r.items() if k not in NO_RASGOS}, ph, bk)
             if e is None:
