@@ -1,0 +1,150 @@
+"""Replay de sesiones del experimento 02 por la tubería y métricas contra las etiquetas (V6).
+
+  * línea de tiempo de estados;
+  * latencia por evento: desde que empieza un paso de distracción (c, m, a, s) hasta la
+    primera ventana en DUDA o NO_LEYENDO (§4: eso es "detección");
+  * falsas alarmas: episodios de DUDA/NO_LEYENDO que EMPIEZAN mientras la etiqueta es `l`
+    (pasada la gracia tras un paso de distracción: la ventana de 10 s aún lo contiene).
+
+Los cuadros `x` (pausa del guion) se tratan como una pausa real de la tubería, así el
+replay ejercita el mismo mecanismo que usará el tópico de control.
+"""
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .exp02 import ETIQUETAS, hits_from_row
+from .pipeline import AttentionPipeline
+from .states import CALIBRANDO, DETECCION, LEYENDO, StateParams
+from .window import WindowParams
+
+MOTIVO_ESPERADO = {"c": "celular", "m": "mirando_fuera", "a": "ausente", "s": "sin_libro"}
+
+
+def _f(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return float("nan")
+
+
+@dataclass
+class Evento:
+    paso: str
+    etiqueta: str
+    t0: float                 # inicio del paso (s de sesión)
+    dur: float
+    latencia: float | None    # s hasta la primera detección; None = no se detectó
+    estado: str | None
+    motivo: str | None
+    motivo_ok: bool
+
+
+@dataclass
+class Resultado:
+    sesion: str
+    thr: float
+    rasgos: list[str]
+    t_calib: float
+    filas: list[dict] = field(default_factory=list)       # una por ventana
+    eventos: list[Evento] = field(default_factory=list)
+    falsas: list[dict] = field(default_factory=list)
+    min_lectura: float = 0.0
+    pct_lectura_det: float = 0.0     # % de ventanas de lectura en DUDA/NO_LEYENDO (sin la gracia)
+
+    @property
+    def falsas_por_10min(self) -> float:
+        return len(self.falsas) / (self.min_lectura / 10) if self.min_lectura else float("nan")
+
+    def cambios(self) -> list[dict]:
+        out, prev = [], None
+        for r in self.filas:
+            k = (r["estado"], r["motivo"])
+            if k != prev:
+                out.append(r)
+                prev = k
+        return out
+
+
+def replay(path, sp: StateParams | None = None, wp: WindowParams | None = None,
+           calib_s: float = 90.0, gracia_s: float = 12.0) -> Resultado:
+    wp = wp or WindowParams()
+    pipe = AttentionPipeline(calib_s=calib_s, params=sp, window_params=wp)
+    filas, pasos = [], []                     # pasos: [nombre, etiqueta_guion, t0, t1]
+    with open(path) as fh:
+        for r in csv.DictReader(fh):
+            t = _f(r["t"])
+            if r["etiqueta"] == "x":
+                pipe.pausar(t)
+                continue
+            if pipe.en_pausa:
+                pipe.reanudar(t, settle_s=0.0)
+            if not pasos or pasos[-1][0] != r["paso_nombre"]:
+                pasos.append([r["paso_nombre"], r["etiqueta_guion"], t, t])
+            pasos[-1][3] = t
+            ph, bk = hits_from_row(r, wp)
+            e = pipe.push(t, {k: _f(v) for k, v in r.items()
+                              if k not in ("paso_nombre", "etiqueta", "etiqueta_guion", "book_vista",
+                                           "phone_vista")}, ph, bk)
+            if e is not None:
+                filas.append(dict(t=e.t, paso=r["paso_nombre"], etiqueta=r["etiqueta"], estado=e.estado,
+                                  motivo=e.motivo, d=e.d, thr=e.thr, presencia=e.presencia,
+                                  libro=e.libro, celular=e.celular, detalle=e.detalle))
+    b = pipe.baseline
+    if b is None:
+        raise ValueError(f"{path}: la calibración no terminó")
+    post = [f for f in filas if f["estado"] != CALIBRANDO]
+    res = Resultado(Path(path).stem, b.thr, list(b.names), post[0]["t"] if post else float("nan"), filas)
+
+    # Latencia por evento
+    for nombre, et, t0, t1 in pasos:
+        if et == "l" or t0 < res.t_calib:
+            continue
+        det = next((f for f in post if t0 <= f["t"] <= t1 and f["estado"] in DETECCION), None)
+        # Si ya venía en detección desde antes del paso, no es mérito de este evento.
+        antes = next((f for f in reversed(post) if f["t"] < t0), None)
+        if det and antes and antes["estado"] in DETECCION and det["t"] - t0 < 2.5:
+            det = next((f for f in post if t0 <= f["t"] <= t1 and f["estado"] in DETECCION
+                        and f["motivo"] == MOTIVO_ESPERADO[et]), None)
+        res.eventos.append(Evento(nombre, et, t0, t1 - t0,
+                                  None if det is None else round(det["t"] - t0, 1),
+                                  det and det["estado"], det and det["motivo"],
+                                  bool(det) and det["motivo"] == MOTIVO_ESPERADO[et]))
+
+    # Falsas alarmas: episodios de detección que empiezan en lectura
+    fin_distr = [t1 for _, et, _, t1 in pasos if et != "l"]
+    prev_det = False
+    n_lect = n_lect_det = 0
+    for f in post:
+        es_det = f["estado"] in DETECCION
+        lectura = f["etiqueta"] == "l"
+        en_gracia = any(0 <= f["t"] - t1 <= gracia_s for t1 in fin_distr)
+        if lectura and not en_gracia:
+            n_lect += 1
+            n_lect_det += es_det
+        if es_det and not prev_det and lectura and not en_gracia:
+            res.falsas.append(f)
+        # un episodio que nace en la gracia y sigue no cuenta como nuevo
+        prev_det = es_det
+    res.min_lectura = n_lect * pipe.agg.hop_s / 60
+    res.pct_lectura_det = 100 * n_lect_det / n_lect if n_lect else 0.0
+    return res
+
+
+def tabla_estados(res: Resultado) -> dict[str, dict[str, float]]:
+    """% de ventanas de cada paso en cada estado (clave 'ESTADO' o 'NO_LEYENDO/motivo')."""
+    out: dict[str, dict[str, float]] = {}
+    for f in res.filas:
+        k = f["estado"] if f["estado"] in (CALIBRANDO, LEYENDO) else f"{f['estado']}/{f['motivo']}"
+        out.setdefault(f["paso"], {}).setdefault(k, 0)
+        out[f["paso"]][k] += 1
+    for d in out.values():
+        n = sum(d.values())
+        for k in d:
+            d[k] = round(100 * d[k] / n)
+    return out
+
+
+__all__ = ["replay", "tabla_estados", "Resultado", "Evento", "ETIQUETAS"]

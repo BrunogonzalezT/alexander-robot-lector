@@ -20,7 +20,7 @@ import numpy as np
 from . import keypoints as K
 from .detector import COCO_BOOK, COCO_PHONE, detectar_vistas
 from .features import FeatureExtractor
-from .window import BASE_FEATURES, DEFAULT_PARAMS, WindowParams, book_hit, phone_hit
+from .window import BASE_FEATURES, DEFAULT_PARAMS, WindowParams, book_hit, book_like_phone, phone_hit
 
 # Etiquetas por teclado (contexto 7.7)
 ETIQUETAS = {
@@ -214,4 +214,5 @@ def hits_from_row(row: dict, p: WindowParams = DEFAULT_PARAMS) -> tuple[bool, bo
         except (TypeError, ValueError):
             return math.nan
     area = (f("phone_x2") - f("phone_x1")) * (f("phone_y2") - f("phone_y1"))
-    return phone_hit(f("phone_conf"), area, p), book_hit(f("book_conf"), p)
+    return (phone_hit(f("phone_conf"), area, p),
+            book_hit(f("book_conf"), p) or book_like_phone(f("phone_conf"), area, p))

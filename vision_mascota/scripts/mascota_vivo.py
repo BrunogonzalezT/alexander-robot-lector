@@ -35,7 +35,7 @@ from mascota_vision.features import FeatureExtractor  # noqa: E402
 from mascota_vision.pipeline import AttentionPipeline  # noqa: E402
 from mascota_vision.window import WindowParams, hits_from_dets  # noqa: E402
 from mascota_vision.pose import create_backend  # noqa: E402
-from mascota_vision.states import REACCIONES  # noqa: E402
+from mascota_vision.states import DETECCION  # noqa: E402
 
 class DetectorHilo:
     """Corre el detector en otro hilo sobre el cuadro más reciente, alternando vistas.
@@ -88,9 +88,8 @@ class DetectorHilo:
         self._vivo = False
 
 
-COLORES = {"CALIBRANDO": (200, 200, 200), "CONCENTRADO": (60, 200, 60), "PENSANDO": (0, 200, 255),
-           "DUDA": (0, 140, 255), "DISTRAIDO": (40, 40, 230), "SOMNOLIENTO": (200, 80, 160),
-           "AUSENTE": (150, 150, 150)}
+COLORES = {"CALIBRANDO": (200, 200, 200), "LEYENDO": (60, 200, 60), "DUDA": (0, 140, 255),
+           "NO_LEYENDO": (40, 40, 230)}
 
 
 def parse_args():
@@ -194,10 +193,10 @@ def main():
             nuevo = pipe.push(ts - t0, feats, ph_hit, bk_hit)
             if nuevo is not None:
                 est, d, thr = nuevo, nuevo.d, nuevo.thr
-                if nuevo.estado != ultimo:
-                    marca = "  <- reacción" if nuevo.estado in REACCIONES else ""
-                    print(f"[{nuevo.t:6.1f}s] {nuevo.estado:12s} {nuevo.motivo:18s} d={d:.1f} thr={thr:.1f}{marca}")
-                    ultimo = nuevo.estado
+                if nuevo.clave != ultimo:
+                    marca = "  <- detección" if nuevo.estado in DETECCION else ""
+                    print(f"[{nuevo.t:6.1f}s] {nuevo.estado:12s} {nuevo.motivo or '':14s} d={d:.1f} thr={thr:.1f}{marca}")
+                    ultimo = nuevo.clave
                 if log:
                     log.writerow([f"{nuevo.t:.1f}", nuevo.estado, nuevo.motivo, d, thr,
                                   f"{phone:.2f}", f"{r.get('book', 0):.2f}",
