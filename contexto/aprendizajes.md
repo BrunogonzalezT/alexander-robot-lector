@@ -41,3 +41,24 @@ Conceptos clave del proyecto, en pocas líneas. Claude agrega viñetas al cerrar
 - **Reloj monotónico:** para programar "cada 0.5 s" se usa `time.monotonic()`, que nunca salta hacia atrás; la hora del sistema puede cambiar si NTP la corrige y descuadra los tiempos.
 - **Latencia humana en etiquetas por guion:** la persona tarda 2–5 s en hacer lo que pide la pantalla, así que los primeros segundos de cada paso tienen etiqueta "equivocada". Se descartan al analizar en vez de corregirlos a mano.
 - **Encuadre como decisión de diseño:** con una sola cámara de campo angosto no caben cabeza y mesa; se prioriza la señal principal (pose de la cabeza) y el detector queda como evidencia auxiliar.
+
+## Experimento 02: sesiones reales (9 nov 2026)
+- **Confusión entre clases:** un detector puede tomar un objeto por otro parecido (libro sostenido → "cell phone" con 0.7). Antes de crear una regla dura con una clase, hay que medir sus falsos positivos en los casos que se le parecen, no solo en el cuadro vacío.
+- **Rasgos geométricos para desempatar:** el tamaño de la caja (celular ~6 % del cuadro contra libro > 10 %) separa clases que el modelo confunde, sin reentrenar.
+- **Línea base por persona:** dos personas leyendo dan pitch de ~5° y ~35°. Un umbral fijo fallaría con una de las dos; por eso se calibra en los primeros 90 s de cada sesión.
+- **Piso de ruido:** pasar los mismos cuadros por el modelo después de recomprimirlos en JPEG ya cambia el pitch ~1° en la mediana y ~7° en el p95. Cualquier comparación (PC contra NPU, un modelo contra otro) se juzga contra ese ruido base: una diferencia más chica que él no significa nada.
+
+## PC contra NPU (9 nov 2026)
+- **Validar el despliegue contra el ruido base:** la NPU difiere de la PC lo mismo que una recompresión JPEG (pitch ~0.6° mediana, ~8° p95), así que se declara equivalente; no hace falta reajustar umbrales para la placa.
+- **Cuantización de la salida:** un modelo INT8 entrega coordenadas en escalones (~4.3 px aquí). Si la señal es una diferencia pequeña (nariz contra oreja), cae en el mismo escalón y sale 0 exacto; promediar varios cuadros "suaviza" los escalones.
+- **Privacidad en la práctica:** los cuadros con cara se copian a la placa solo para la prueba y se borran al terminar; se conserva únicamente el CSV de rasgos.
+
+## V5: reglas por ventana (9 nov 2026)
+- **Definir "presente" según lo que importa:** la pose detecta cuerpos, pero a la mascota le importa un niño frente a la tarea. Pedir al menos un punto de la cara elimina a quien pasa de espaldas o está al fondo.
+- **Filtro geométrico contra confusiones:** un umbral de área (< 8 % del cuadro) quitó el 100 % de los "celulares" que en realidad eran libros, sin reentrenar el modelo.
+- **Fracción con denominador correcto:** si el detector no corre en un cuadro, ese cuadro no cuenta como "sin celular"; se excluye del denominador (`None`), si no, la fracción se diluye.
+
+## Calidad de datos del exp02: P03–P04 (12 nov 2026)
+- **Revisar antes de regrabar:** primero se mide por paso (presencia, puntos de la cara, celular, pausas). Regrabar solo si falta lo que el experimento necesita. Aquí no faltaba nada.
+- **Un cambio de montaje también es dato:** la cámara quedó del lado contrario. Como los rasgos se normalizan con `facing`, esas sesiones prueban que el sistema no depende del lado.
+- **Las pausas se etiquetan, no se borran:** las filas `x` siguen en el CSV y el evaluador las salta. Así se sabe qué se excluyó y por qué.
