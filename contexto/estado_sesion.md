@@ -1,3 +1,57 @@
+# Dónde nos quedamos (12 nov 2026)
+## Hecho
+- **P03 y P04 grabados** (11 nov, sin cuadros): completos, el celular se ve (78 % y 53 % en `celular`). **No hay que regrabar.** Detalle en `decisiones_vision.md` (11 nov).
+- Ojo: en P03–P04 la cámara quedó del lado contrario al de P01–P02, y las pausas `x` caen al inicio de `calibracion`.
+
+## Siguiente, en orden
+1. `data/exp02/split.json` (Bruno decide ajuste/prueba) con el candado en código.
+2. `eval_v5.py` con P03–P04 sin reajustar umbrales.
+3. Commit de V5 (los cambios siguen sin commit).
+
+# Dónde nos quedamos (9 nov 2026, tarde)
+## Hecho
+- **Replay de P01 en la NPU** (`ssh mp1c`, por cable): `20261109_P01_guion_frames_replay_stai.csv`, 23.7 ms p50 de pose. Cuadros **borrados de la placa**. Código de la placa sincronizado.
+- **PC contra NPU = piso de ruido del JPEG** (pitch 0.58° mediana / 8.0° p95) → NPU equivalente; umbrales de la PC valen en la placa.
+- **Hallazgo:** los puntos clave del modelo INT8 caen en una rejilla de ~4.3 px → pitch y `nose_drop` valen 0 exacto en ~25 % de cuadros. En V5, estadísticos por ventana.
+- La `mp1` se queda en U-Boot al encender: arrancar con `boot` por `/dev/ttyACM0`.
+
+## Siguiente, en orden
+1. Grabar P03–P04 (**personas distintas** a P01/P02; mismo encuadre; celular **visible en el cuadro**).
+2. `data/exp02/split.json` (Bruno decide ajuste/prueba) con el candado en código.
+3. ~~V5~~ **hecho (noche):** presencia con cara, celular con área < 0.08, `book_frac` solo evidencia; `scripts/eval_v5.py`; `phone_enter` 0.15. Ver `decisiones_vision.md`.
+4. Correr `eval_v5.py` con P03–P04 (validación de los umbrales sin reajustar).
+5. (Opcional) Evitar que U-Boot se detenga al encender (`bootdelay`/stdin) — tocaría el entorno de U-Boot: **pedir confirmación**.
+
+# Dónde nos quedamos (9 nov 2026, ~12:00)
+## Hecho hoy
+- **Sesiones reales grabadas:** `data/exp02/20261109_P01_guion` y `_P02_guion` (10/10 pasos, ~700 s, 2.00 filas/s, 0 fallos, **ambas con cuadros**). Estaturas: P02 169 cm (medido); P01 un poco más alto, sin medir (169 como estimación, nota en su JSON).
+- `20261108_P01_guion` = intento cortado (113 s), **fuera del split**.
+- **Replay de P01 en la PC** hecho → `20261109_P01_guion_frames_replay_tflite.csv`.
+- Detalle completo en `decisiones_vision.md` (sección 9 nov).
+
+## Hallazgos (resumen)
+1. **El libro sostenido se detecta como `cell phone`** (41–47 % de cuadros, hasta 0.73) → la regla dura del celular daría falsos avisos. Filtro propuesto: área de caja < ~0.08 (celular real ~0.06; libro 0.1–0.5) y/o solape con `book`.
+2. **El celular real casi no se ve** (P01 31 %, P02 0 %: queda cortado abajo). La cabeza sí cambia (pitch de P02: 35° → 18°).
+3. **"Ausente" no está vacío:** P02 se queda de pie al fondo y cuenta como presente → la presencia necesita tamaño o distancia mínimos.
+4. **Segunda persona en cuadro** (P02, `mirando_fuera`, 82 %) → asegurar que se elija a la persona más cercana o más grande.
+5. **La línea base cambia mucho entre personas** (pitch al leer: ~5° P01 contra ~35° P02, con estatura casi igual) → calibración por persona confirmada. P02 pierde el pitch en el 35–50 % de los cuadros (cabello sobre las orejas).
+6. **Piso de ruido (en vivo contra replay, solo por el JPEG):** pitch con ~1° de mediana y ~7° de p95; `nose_ear_dx` inestable (corr. 0.79). PC contra NPU se compara contra este ruido; en V5 se usan estadísticos por ventana.
+
+## Siguiente, en orden
+1. **Replay de P01 en la `mp1` (NPU):** copiar `data/exp02/20261109_P01_guion_frames/` (~100 MB, cara del participante; **pedir confirmación antes de copiar**) y correr allá
+   `python3 scripts/replay_frames.py --src data/exp02/20261109_P01_guion_frames/ --backend stai --model auto --det-backend ninguno`
+   Luego, en la PC: `replay_frames.py --comparar <replay_tflite.csv> <replay_stai.csv>` (replay contra replay). Al terminar, borrar los cuadros de la placa.
+2. Grabar P03–P04 (mismo encuadre; con el celular **visible en el cuadro**).
+3. `data/exp02/split.json` (Bruno decide quién va en ajuste y quién en prueba) con el candado en código.
+4. V5: `book_frac`, `phone_frac` (con filtro de área), `presence_frac` (con tamaño mínimo) en `window.py`.
+
+## Preguntas abiertas
+- ¿Descartar los primeros 3 s de cada paso al analizar? (propuesta: sí; P02 tardó 10 s en salir en `ausente`)
+- ¿Cambiar el guion de `celular` para que el teléfono quede a la vista, o aceptar que solo lo detecte la cabeza?
+- ¿Simular la alternancia de vistas de `mascota_vivo` en V5?
+- ¿Qué número de RNF es privacidad (RNF-06 en CLAUDE.md contra RNF-04/05 en §9)?
+- Grupo B (placa): `--src auto` debe exigir USB; detector en serie lento; `--det-backend stai` sin implementar.
+
 # Actualización (8 nov 2026, noche): experimento 02 listo para grabar
 ## Hecho hoy
 - Commits `cbce63d`…`79ff789`: `test_libro.py` (V2), `record_exp02.py` + `exp02.py` + `replay_frames.py` (V4), `--src auto` por sysfs, 78 pruebas pasan.
