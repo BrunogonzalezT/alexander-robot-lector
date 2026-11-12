@@ -5,7 +5,7 @@
 
 Simula una sesión: calibra con los primeros 90 s y luego emite un estado cada 2 s.
 Reporta, contra las etiquetas manuales:
-  * falsas alarmas (DUDA/DISTRAÍDO/SOMNOLIENTO mientras escribe o lee),
+  * falsas alarmas (DUDA/NO_LEYENDO mientras escribe o lee),
   * latencia de reacción en cada actividad de distracción,
   * qué estado dio la tubería en cada actividad (% de ventanas).
 """
@@ -18,7 +18,7 @@ import pandas as pd  # noqa: E402
 
 from mascota_vision.labels import LABELS, BASELINE  # noqa: E402
 from mascota_vision.pipeline import AttentionPipeline  # noqa: E402
-from mascota_vision.states import REACCIONES, AUSENTE, CALIBRANDO  # noqa: E402
+from mascota_vision.states import AUSENTE, CALIBRANDO, DETECCION  # noqa: E402
 
 
 def load(path):
@@ -35,7 +35,7 @@ def run(df, calib_s=90.0):
         r = {k: (None if pd.isna(v) else v) for k, v in r.items()}
         est = pipe.push(r["t"], r)
         if est is not None:
-            out.append(dict(t=est.t, label=int(r["label"]), estado=est.estado, motivo=est.motivo,
+            out.append(dict(t=est.t, label=int(r["label"]), estado=est.estado, motivo=est.motivo or "",
                             d=est.d, thr=est.thr))
     return pd.DataFrame(out), pipe
 
@@ -61,7 +61,7 @@ def report(df, E, pipe):
             prev = r.estado
 
     # --- falsas alarmas: episodios de reacción que empiezan durante la línea base
-    E = E.assign(react=E.estado.isin(REACCIONES))
+    E = E.assign(react=E.estado.isin(DETECCION) & (E.motivo != AUSENTE))
     starts = E[E.react & ~E.react.shift(fill_value=False)]
     fa = starts[starts.label.isin(BASELINE)]
     base_s = 2.0 * E.label.isin(BASELINE).sum()
@@ -76,8 +76,7 @@ def report(df, E, pipe):
         if s.label in BASELINE or s.label == 0 or s.t0 < t_cal:
             continue
         w = E[(E.t >= s.t0) & (E.t <= s.t1 + 6)]          # +6 s: la ventana va retrasada
-        target = {AUSENTE} if LABELS[s.label] == "fuera" else REACCIONES
-        on = w.estado.isin(target)
+        on = (w.motivo == AUSENTE) if LABELS[s.label] == "fuera" else w.estado.isin(DETECCION)
         hit = w[on & ~on.shift(fill_value=True)]           # solo reacciones que EMPIEZAN aquí
         lat = f"{hit.t.iloc[0] - s.t0:5.0f} s" if len(hit) else "    —"
         seen = " → ".join(dict.fromkeys(w.estado))

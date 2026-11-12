@@ -39,7 +39,7 @@ def test_hits_from_dets_uses_pixel_area():
     cel = Detection(np.array([100, 100, 220, 200.]), 0.5, COCO_PHONE)   # 12000 px = 3.9 %
     libro = Detection(np.array([0, 0, 320, 240.]), 0.7, COCO_PHONE)     # 25 %
     assert hits_from_dets([cel], shape) == (True, False)
-    assert hits_from_dets([libro], shape) == (False, False)
+    assert hits_from_dets([libro], shape) == (False, True)       # caja grande de "celular" = libro
     assert hits_from_dets([libro, Detection(np.array([0, 0, 1, 1.]), 0.3, COCO_BOOK)], shape) == (False, True)
     assert hits_from_dets([], shape) == (False, False)
 
@@ -49,7 +49,7 @@ def test_hits_from_row_matches_csv_columns():
            "phone_y2": "0.4", "book_conf": "0.000"}                       # área 0.06
     assert hits_from_row(row) == (True, False)
     row.update(phone_x2="0.6")                                           # área 0.15 -> libro
-    assert hits_from_row(row) == (False, False)
+    assert hits_from_row(row) == (False, True)
     assert hits_from_row({"phone_conf": "0.000", "phone_x1": "", "book_conf": "0.300"}) == (False, True)
 
 

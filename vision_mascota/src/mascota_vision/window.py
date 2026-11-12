@@ -90,6 +90,12 @@ def book_hit(conf, p: WindowParams = DEFAULT_PARAMS) -> bool:
     return _num(conf) >= p.book_conf
 
 
+def book_like_phone(conf, area, p: WindowParams = DEFAULT_PARAMS) -> bool:
+    """Caja de "cell phone" demasiado grande para ser celular: es un libro sostenido."""
+    conf, area = _num(conf), _num(area)
+    return conf >= p.phone_conf and not math.isnan(area) and area >= p.phone_max_area
+
+
 def hits_from_dets(dets, shape, p: WindowParams = DEFAULT_PARAMS) -> tuple[bool, bool]:
     """(celular, libro) a partir de una lista de `detector.Detection` (cajas en píxeles)."""
     from .detector import COCO_BOOK, COCO_PHONE
@@ -100,6 +106,7 @@ def hits_from_dets(dets, shape, p: WindowParams = DEFAULT_PARAMS) -> tuple[bool,
             x1, y1, x2, y2 = d.box
             area = max(0.0, x2 - x1) * max(0.0, y2 - y1) / float(w * h)
             phone = phone or phone_hit(d.score, area, p)
+            book = book or book_like_phone(d.score, area, p)
         elif d.cls == COCO_BOOK:
             book = book or book_hit(d.score, p)
     return phone, book
@@ -116,6 +123,11 @@ class WindowAggregator:
         self.params = params
         self.buf: deque = deque()
         self._next_emit: float | None = None
+
+    def reset(self):
+        """Vacía la ventana (tras una pausa: no mezclar cuadros de antes y después)."""
+        self.buf.clear()
+        self._next_emit = None
 
     @staticmethod
     def frame_vector(feats: dict, features=BASE_FEATURES) -> np.ndarray:
@@ -168,5 +180,6 @@ class WindowAggregator:
             book_frac=float(np.mean(bk)) if bk else 0.0,
             x=x, coverage=cov,
             extra={"present_raw_frac": float(raw.mean()) if n else 0.0,
-                   "n_det": len(ph)},
+                   "n_det": len(ph),
+                   "span_s": float(self.buf[-1][0] - self.buf[0][0]) if n else 0.0},
         )
