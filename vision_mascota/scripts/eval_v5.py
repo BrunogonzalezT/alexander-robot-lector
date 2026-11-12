@@ -7,7 +7,8 @@ las reglas duras de la máquina de estados (AUSENTE y celular).
 
 Se descartan las ventanas que terminan en los primeros --descartar-s segundos de cada
 paso (latencia humana al seguir el guion) y las que tocan cuadros `x` (pausa).
-OJO con el split: los umbrales se ajustan SOLO con las sesiones de ajuste.
+Candado del split (data/exp02/split.json): solo acepta sesiones de AJUSTE. Las de PRUEBA
+se miden con --abrir-prueba, con el código en commit; queda registro.
 """
 from __future__ import annotations
 
@@ -20,7 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from mascota_vision.exp02 import GUION, hits_from_row  # noqa: E402
+from mascota_vision import split  # noqa: E402
+from mascota_vision.exp02 import GUION, git_info, hits_from_row  # noqa: E402
 from mascota_vision.states import StateParams  # noqa: E402
 from mascota_vision.window import WindowAggregator, WindowParams  # noqa: E402
 
@@ -75,9 +77,16 @@ def main():
     ap.add_argument("--min-face-pts", type=int, default=WindowParams.min_face_pts)
     ap.add_argument("--phone-conf", type=float, default=WindowParams.phone_conf)
     ap.add_argument("--phone-max-area", type=float, default=WindowParams.phone_max_area)
+    ap.add_argument("--phone-min-area", type=float, default=WindowParams.phone_min_area)
     ap.add_argument("--book-conf", type=float, default=WindowParams.book_conf)
+    ap.add_argument("--abrir-prueba", action="store_true",
+                    help="medir sesiones de PRUEBA (exige código en commit; queda registrado)")
     a = ap.parse_args()
-    wp = WindowParams(a.min_face_pts, a.phone_conf, a.phone_max_area, a.book_conf)
+    if a.abrir_prueba:
+        split.abrir_prueba(a.csv, "eval_v5", git_info(ROOT))
+    else:
+        split.exigir_ajuste(a.csv)
+    wp = WindowParams(a.min_face_pts, a.phone_conf, a.phone_max_area, a.book_conf, a.phone_min_area)
     sp = StateParams()
     print(f"Parámetros: {wp}; AUSENTE si presencia < {sp.absent_enter}; celular si phone_frac >= {sp.phone_enter}\n")
     for path in a.csv:

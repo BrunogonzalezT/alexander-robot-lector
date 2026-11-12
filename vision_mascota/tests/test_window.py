@@ -28,6 +28,7 @@ def test_phone_hit_area_filter():
     assert phone_hit(0.6, 0.05)                   # celular real (~6 % del cuadro)
     assert not phone_hit(0.7, 0.20)               # libro sostenido tomado por celular
     assert not phone_hit(0.2, 0.05)               # confianza baja
+    assert not phone_hit(0.5, 0.01)               # celular quieto sobre la mesa (~1 %)
     assert not phone_hit(0.6, float("nan"))       # sin caja
     assert not phone_hit("", "")                  # celdas vacías del CSV
     assert book_hit(0.10) and not book_hit(0.05) and not book_hit("")

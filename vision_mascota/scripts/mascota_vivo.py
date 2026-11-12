@@ -109,6 +109,8 @@ def parse_args():
     ap.add_argument("--phone-conf", type=float, default=0.25, help="confianza mínima para contar celular")
     ap.add_argument("--phone-max-area", type=float, default=0.08,
                     help="área máxima de la caja del celular (fracción del cuadro); más grande = libro")
+    ap.add_argument("--phone-min-area", type=float, default=0.02,
+                    help="área mínima de la caja del celular; más chica = celular sobre la mesa")
     ap.add_argument("--headless", action="store_true")
     ap.add_argument("--stream", type=int, default=0, help="puerto del visor MJPEG (0 = apagado)")
     ap.add_argument("--duration", type=float, default=0)
@@ -143,7 +145,8 @@ def main():
         streamer = MjpegServer(a.stream)
 
     fx = FeatureExtractor(a.kpt_thr)
-    wp = WindowParams(phone_conf=a.phone_conf, phone_max_area=a.phone_max_area)
+    wp = WindowParams(phone_conf=a.phone_conf, phone_max_area=a.phone_max_area,
+                      phone_min_area=a.phone_min_area)
     pipe = AttentionPipeline(calib_s=a.calib, min_calib_frames=int(a.calib * a.fps * 0.5), window_params=wp)
     log = None
     if a.log:
