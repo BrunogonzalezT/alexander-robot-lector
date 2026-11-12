@@ -32,6 +32,7 @@ from mascota_vision.camera import LatestFrameCamera  # noqa: E402
 from mascota_vision.detector import create_detector, dibujar, resumen, zona_trabajo  # noqa: E402
 from mascota_vision.draw import draw_person  # noqa: E402
 from mascota_vision.features import FeatureExtractor  # noqa: E402
+from mascota_vision.mqtt import Publicador, Sesion  # noqa: E402
 from mascota_vision.pipeline import AttentionPipeline  # noqa: E402
 from mascota_vision.window import WindowParams, hits_from_dets  # noqa: E402
 from mascota_vision.pose import create_backend  # noqa: E402
@@ -114,6 +115,10 @@ def parse_args():
     ap.add_argument("--stream", type=int, default=0, help="puerto del visor MJPEG (0 = apagado)")
     ap.add_argument("--duration", type=float, default=0)
     ap.add_argument("--log", action="store_true", help="CSV de estados en data/")
+    ap.add_argument("--mqtt", default="", metavar="HOST[:PUERTO]",
+                    help="publica en mascota/vision/estado y obedece mascota/vision/control")
+    ap.add_argument("--esperar-inicio", action="store_true",
+                    help="con --mqtt: no evalúa hasta recibir {\"cmd\": \"inicio\"}")
     return ap.parse_args()
 
 
@@ -146,7 +151,17 @@ def main():
     fx = FeatureExtractor(a.kpt_thr)
     wp = WindowParams(phone_conf=a.phone_conf, phone_max_area=a.phone_max_area,
                       phone_min_area=a.phone_min_area)
-    pipe = AttentionPipeline(calib_s=a.calib, min_calib_frames=int(a.calib * a.fps * 0.5), window_params=wp)
+
+    def fabrica():
+        return AttentionPipeline(calib_s=a.calib, min_calib_frames=int(a.calib * a.fps * 0.5), window_params=wp)
+
+    ses = Sesion(fabrica, activa=not (a.mqtt and a.esperar_inicio))
+    pub = None
+    if a.mqtt:
+        host, _, port = a.mqtt.partition(":")
+        pub = Publicador(host, int(port or 1883))
+        pub.conectar()
+        print(f"[mqtt] {host}:{port or 1883} {'conectado' if pub.esperar(3) else 'SIN CONEXIÓN (reintenta solo)'}")
     log = None
     if a.log:
         (ROOT / "data").mkdir(exist_ok=True)
@@ -157,7 +172,7 @@ def main():
         print(f"[log] {p}")
 
     print(f"Calibrando {a.calib:.0f} s: haz la tarea normal. q o Ctrl+C para salir.")
-    period, t0 = 1.0 / a.fps, time.time()
+    period, t0 = 1.0 / a.fps, ses.t0 or time.time()
     next_t, est, ultimo, d, thr = t0, None, None, 0.0, 0.0
     lat_pose, lat_det = [], []
     try:
@@ -190,7 +205,15 @@ def main():
                 ph_hit, bk_hit = hits_from_dets(dets, frame.shape, wp)
             phone = r.get("cell phone", 0.0)
 
-            nuevo = pipe.push(ts - t0, feats, ph_hit, bk_hit)
+            if pub:
+                for cmd in pub.comandos():
+                    if ses.comando(cmd):
+                        print(f"[mqtt] control: {cmd}" + (f" (sesión {ses.sesion})" if cmd == "inicio" else ""))
+                        if cmd == "inicio":
+                            est, ultimo = None, None
+            nuevo = ses.push(ts - ses.t0, feats, ph_hit, bk_hit)
+            if nuevo is not None and pub:
+                pub.publicar(nuevo, ses.sesion)
             if nuevo is not None:
                 est, d, thr = nuevo, nuevo.d, nuevo.thr
                 if nuevo.clave != ultimo:
@@ -218,6 +241,8 @@ def main():
     finally:
         if hilo:
             hilo.cerrar()
+        if pub:
+            pub.cerrar()
         cam.close()
         pose.close()
         if streamer:
