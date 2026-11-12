@@ -41,14 +41,15 @@ def main():
             ap.add_argument(f"--{f.name.replace('_', '-')}", type=float, default=f.default)
     a = ap.parse_args()
     rutas = a.csv or split.sesiones_ajuste()
+    sp = StateParams(**{f.name: getattr(a, f.name) for f in fields(StateParams)})
     if a.abrir_prueba:
-        split.abrir_prueba(rutas, "replay_exp02", git_info(ROOT))
+        split.abrir_prueba(rutas, "replay_exp02", git_info(ROOT),
+                           por_defecto=sp == StateParams() and a.calib == 90.0)
     else:
         split.exigir_ajuste(rutas)
-    sp = StateParams(**{f.name: getattr(a, f.name) for f in fields(StateParams)})
     print(f"Parámetros: {sp}\n")
 
-    res = [replay(p, sp, calib_s=a.calib) for p in rutas]
+    res = [replay(p, sp, calib_s=a.calib, candado=not a.abrir_prueba) for p in rutas]
     for r in res:
         print(f"### {r.sesion}\n")
         print(f"Línea base: rasgos {r.rasgos}; umbral d = {r.thr:.2f}; calibración hasta t = {r.t_calib:.0f} s\n")
@@ -63,29 +64,41 @@ def main():
         print()
 
     print("### Latencia por evento (s desde el inicio del paso hasta DUDA o NO_LEYENDO)\n")
-    print("| Evento | RNF-01 | " + " | ".join(r.sesion.split("_")[1] for r in res) + " | Mediana |\n|---|---|"
-          + "---|" * (len(res) + 1))
-    for i, ev in enumerate(res[0].eventos):
-        celdas, lats = [], []
+    print("«no» = no se detectó; «ya» = venía en falsa alarma (sin latencia); entre paréntesis, el motivo "
+          "si no es el esperado.\n")
+    print("| Evento | RNF-01 | " + " | ".join(r.sesion.split("_")[1] for r in res)
+          + " | Mediana | Cumplen |\n|---|---|" + "---|" * (len(res) + 2))
+    nombres = list(dict.fromkeys(e.paso for r in res for e in r.eventos))
+    for nombre in nombres:
+        celdas, lats, et = [], [], None
         for r in res:
-            e = r.eventos[i]
-            if e.latencia is None:
+            e = next((e for e in r.eventos if e.paso == nombre), None)
+            if e is None:
+                celdas.append("—")
+                continue
+            et = e.etiqueta
+            if e.ya_en_deteccion:
+                celdas.append("ya")
+            elif e.latencia is None:
                 celdas.append("no")
             else:
                 lats.append(e.latencia)
-                celdas.append(f"{e.latencia:.0f}" + ("" if e.motivo_ok else f" ({e.motivo})"))
-        med = f"{statistics.median(lats):.0f}" if lats else "—"
-        print(f"| {ev.paso} | < {RNF01[ev.etiqueta]:.0f} | " + " | ".join(celdas) + f" | {med} |")
+                celdas.append(f"{e.latencia:.1f}" + ("" if e.motivo_ok else f" ({e.motivo})"))
+        med = f"{statistics.median(lats):.1f}" if lats else "—"
+        ok = sum(x < RNF01[et] for x in lats)
+        print(f"| {nombre} | < {RNF01[et]:.0f} | " + " | ".join(celdas) + f" | {med} | {ok} de {len(celdas)} |")
 
     print("\n### Falsas alarmas en lectura (RNF-02: < 1 cada 10 min)\n")
-    print("| Sesión | Min de lectura | Falsas | Cada 10 min | Dónde |\n|---|---|---|---|---|")
+    print("Cuenta episodios nuevos en lectura y los arrastrados de una distracción que siguen tras la gracia.\n")
+    print("| Sesión | Min de lectura | Falsas | Cada 10 min | % de lectura en DUDA/NO_LEYENDO | Dónde |\n|---|---|---|---|---|---|")
     tot_f = tot_m = 0
     for r in res:
         tot_f += len(r.falsas)
         tot_m += r.min_lectura
-        donde = "; ".join(f"{f['t']:.0f} s {f['paso']} {f['estado']}/{f['motivo']}" for f in r.falsas)
-        print(f"| {r.sesion} | {r.min_lectura:.1f} | {len(r.falsas)} | {r.falsas_por_10min:.1f} | {donde} |")
-    print(f"| **Total** | {tot_m:.1f} | {tot_f} | {tot_f / (tot_m / 10):.1f} | |")
+        donde = "; ".join(f"{f['t']:.0f} s {f['paso']} {f['estado']}/{f['motivo']} ({f['tipo']})" for f in r.falsas)
+        print(f"| {r.sesion} | {r.min_lectura:.1f} | {len(r.falsas)} | {r.falsas_por_10min:.1f} "
+              f"| {r.pct_lectura_det:.1f} | {donde} |")
+    print(f"| **Total** | {tot_m:.1f} | {tot_f} | {tot_f / (tot_m / 10):.1f} | | |")
 
 
 if __name__ == "__main__":

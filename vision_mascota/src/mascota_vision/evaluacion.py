@@ -2,9 +2,14 @@
 
   * línea de tiempo de estados;
   * latencia por evento: desde que empieza un paso de distracción (c, m, a, s) hasta la
-    primera ventana en DUDA o NO_LEYENDO (§4: eso es "detección");
-  * falsas alarmas: episodios de DUDA/NO_LEYENDO que EMPIEZAN mientras la etiqueta es `l`
-    (pasada la gracia tras un paso de distracción: la ventana de 10 s aún lo contiene).
+    primera ventana en DUDA o NO_LEYENDO (§4: eso es "detección"). Si la tubería ya venía
+    en detección (una falsa alarma previa), el evento se marca `ya_en_deteccion` y no
+    tiene latencia: no se le da crédito;
+  * falsas alarmas: episodios de DUDA/NO_LEYENDO durante lectura (`l`). Cuentan los que
+    EMPIEZAN en lectura ("nueva") y los que vienen de un paso de distracción y siguen
+    después de la gracia ("arrastrada": la tubería no se recuperó a tiempo). La gracia
+    existe porque la ventana de 10 s aún contiene el paso anterior;
+  * `pct_lectura_det`: % de ventanas de lectura (sin la gracia) en DUDA/NO_LEYENDO.
 
 Los cuadros `x` (pausa del guion) se tratan como una pausa real de la tubería, así el
 replay ejercita el mismo mecanismo que usará el tópico de control.
@@ -15,6 +20,7 @@ import csv
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import split
 from .exp02 import ETIQUETAS, hits_from_row
 from .pipeline import AttentionPipeline
 from .states import CALIBRANDO, DETECCION, LEYENDO, StateParams
@@ -40,6 +46,7 @@ class Evento:
     estado: str | None
     motivo: str | None
     motivo_ok: bool
+    ya_en_deteccion: bool = False     # venía en DUDA/NO_LEYENDO desde antes del paso
 
 
 @dataclass
@@ -69,7 +76,11 @@ class Resultado:
 
 
 def replay(path, sp: StateParams | None = None, wp: WindowParams | None = None,
-           calib_s: float = 90.0, gracia_s: float = 12.0) -> Resultado:
+           calib_s: float = 90.0, gracia_s: float = 12.0, candado: bool = True) -> Resultado:
+    """`candado=False` solo para datos sintéticos o cuando el script ya llamó a
+    `split.abrir_prueba`."""
+    if candado:
+        split.exigir_ajuste([path])
     wp = wp or WindowParams()
     pipe = AttentionPipeline(calib_s=calib_s, params=sp, window_params=wp)
     filas, pasos = [], []                     # pasos: [nombre, etiqueta_guion, t0, t1]
@@ -102,31 +113,33 @@ def replay(path, sp: StateParams | None = None, wp: WindowParams | None = None,
     for nombre, et, t0, t1 in pasos:
         if et == "l" or t0 < res.t_calib:
             continue
-        det = next((f for f in post if t0 <= f["t"] <= t1 and f["estado"] in DETECCION), None)
-        # Si ya venía en detección desde antes del paso, no es mérito de este evento.
         antes = next((f for f in reversed(post) if f["t"] < t0), None)
-        if det and antes and antes["estado"] in DETECCION and det["t"] - t0 < 2.5:
-            det = next((f for f in post if t0 <= f["t"] <= t1 and f["estado"] in DETECCION
-                        and f["motivo"] == MOTIVO_ESPERADO[et]), None)
+        if antes is not None and antes["estado"] in DETECCION:
+            res.eventos.append(Evento(nombre, et, t0, t1 - t0, None, antes["estado"], antes["motivo"],
+                                      False, ya_en_deteccion=True))
+            continue
+        det = next((f for f in post if t0 <= f["t"] <= t1 and f["estado"] in DETECCION), None)
         res.eventos.append(Evento(nombre, et, t0, t1 - t0,
                                   None if det is None else round(det["t"] - t0, 1),
                                   det and det["estado"], det and det["motivo"],
                                   bool(det) and det["motivo"] == MOTIVO_ESPERADO[et]))
 
-    # Falsas alarmas: episodios de detección que empiezan en lectura
+    # Falsas alarmas: un episodio de detección cuenta una vez si toca lectura fuera de la gracia
     fin_distr = [t1 for _, et, _, t1 in pasos if et != "l"]
-    prev_det = False
+    prev_det = contado = False
     n_lect = n_lect_det = 0
     for f in post:
         es_det = f["estado"] in DETECCION
+        if not es_det:
+            contado = False
         lectura = f["etiqueta"] == "l"
         en_gracia = any(0 <= f["t"] - t1 <= gracia_s for t1 in fin_distr)
         if lectura and not en_gracia:
             n_lect += 1
             n_lect_det += es_det
-        if es_det and not prev_det and lectura and not en_gracia:
-            res.falsas.append(f)
-        # un episodio que nace en la gracia y sigue no cuenta como nuevo
+            if es_det and not contado:
+                res.falsas.append(dict(f, tipo="nueva" if not prev_det else "arrastrada"))
+                contado = True
         prev_det = es_det
     res.min_lectura = n_lect * pipe.agg.hop_s / 60
     res.pct_lectura_det = 100 * n_lect_det / n_lect if n_lect else 0.0

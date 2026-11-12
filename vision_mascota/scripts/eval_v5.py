@@ -82,11 +82,11 @@ def main():
     ap.add_argument("--abrir-prueba", action="store_true",
                     help="medir sesiones de PRUEBA (exige código en commit; queda registrado)")
     a = ap.parse_args()
+    wp = WindowParams(a.min_face_pts, a.phone_conf, a.phone_max_area, a.book_conf, a.phone_min_area)
     if a.abrir_prueba:
-        split.abrir_prueba(a.csv, "eval_v5", git_info(ROOT))
+        split.abrir_prueba(a.csv, "eval_v5", git_info(ROOT), por_defecto=wp == WindowParams())
     else:
         split.exigir_ajuste(a.csv)
-    wp = WindowParams(a.min_face_pts, a.phone_conf, a.phone_max_area, a.book_conf, a.phone_min_area)
     sp = StateParams()
     print(f"Parámetros: {wp}; AUSENTE si presencia < {sp.absent_enter}; celular si phone_frac >= {sp.phone_enter}\n")
     for path in a.csv:

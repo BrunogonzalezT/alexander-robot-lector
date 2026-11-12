@@ -44,6 +44,7 @@ def test_sesion_inicio_fin_pausa_reanuda():
     est = [s.push(t * 0.5, LEE) for t in range(10)]
     assert any(e is not None and e.estado == CALIBRANDO for e in est)
     pipe1 = s.pipe
+    assert not s.comando("inicio") and s.pipe is pipe1                  # inicio repetido: se ignora
     assert s.comando("pausa", 5.0) and pipe1.en_pausa
     assert s.push(6.0, LEE) is None
     assert s.comando("reanuda", 7.0) and s.push(7.5, LEE) is None       # aún dentro del 1 s de espera
@@ -83,6 +84,9 @@ def test_publicador_publica_y_recibe_control():
     assert c.pubs == [(M.TOPICO_ESTADO, m, 0)] and m["estado"] == "DUDA"
     for raw in (b'{"cmd": "pausa"}', b"basura", b'{"cmd": "reanuda"}'):
         p._on_message(c, None, _Msg(raw))
+    viejo = _Msg(b'{"cmd": "fin"}')
+    viejo.retain = True
+    p._on_message(c, None, viejo)                          # retenido = viejo: se ignora
     assert p.comandos() == ["pausa", "reanuda"] and p.comandos() == []
     p._on_disconnect(c, None)
     assert not p.conectado

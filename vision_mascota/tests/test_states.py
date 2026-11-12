@@ -147,3 +147,35 @@ def test_pausa_en_calibracion_no_cuenta_como_tiempo():
     assert pipe.baseline is None and all(e.estado == CALIBRANDO for e in out["b"])
     _correr(pipe, [("c", 30, {})], t)
     assert pipe.baseline is not None
+
+
+def test_pausa_nueva_cancela_el_reanuda_pendiente():
+    pipe = AttentionPipeline(calib_s=60, params=P)
+    _, t = _correr(pipe, [("calib", 130, {})])
+    pipe.pausar(t)
+    pipe.reanudar(t + 2, settle_s=1.0)
+    pipe.pausar(t + 2.5)                          # otro gesto antes de que termine la espera
+    assert pipe.push(t + 3.5, _frame()) is None and pipe.en_pausa
+    pipe.reanudar(t + 5, settle_s=1.0)
+    pipe.push(t + 6.5, _frame())
+    assert not pipe.en_pausa
+
+
+def test_calibracion_no_termina_sin_ventanas_completas():
+    pipe = AttentionPipeline(calib_s=30, min_calib_frames=10, params=P)
+    t = 0.0
+    for _ in range(30):                           # pausa cada 6 s: ninguna ventana llega a 8 s
+        _, t = _correr(pipe, [("a", 12, {})], t)
+        pipe.pausar(t)
+        t += 2
+        pipe.reanudar(t, settle_s=0)
+    assert pipe.baseline is None                  # sigue calibrando en vez de usar el umbral mínimo
+    _correr(pipe, [("b", 80, {})], t)
+    assert pipe.baseline is not None and pipe.baseline.thr >= 1.5
+
+
+def test_libro_que_parpadea_no_reinicia_la_tolerancia():
+    sm = ReadingStateMachine(StateParams(book_ok=0.2, t_tol=10, t_duda=20))
+    # d alta 80 s; el libro aparece 1 de cada 4 ventanas: debe terminar detectando
+    est = [_up(sm, t, d=3.0, book=0.25 if (t // 2) % 4 == 0 else 0.1)[0] for t in range(0, 80, 2)]
+    assert DUDA in est and est[-1] in (DUDA, NO_LEYENDO)
