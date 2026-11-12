@@ -10,8 +10,9 @@ exactamente las mismas:
   * presencia = hay persona Y se ve al menos un punto de la cara. Una persona de pie al
     fondo o de espaldas sale como "persona" sin cara; con eso el paso `ausente` de P01
     pasó de 18 % a 91 % de ventanas detectadas, sin ausencias falsas en los demás pasos.
-  * celular = confianza >= 0.25 Y caja < 8 % del cuadro. El libro sostenido se detecta
-    como "cell phone" con cajas de 10-50 %; el celular real mide ~6 %.
+  * celular = confianza >= 0.25 Y caja entre 2 % y 8 % del cuadro. El libro sostenido se
+    detecta como "cell phone" con cajas de 10-50 %; el celular en la mano mide 3-6 %; un
+    celular quieto sobre la mesa (o un reflejo) mide ~1 % y no cuenta (P03, 12 nov).
   * libro = confianza >= 0.10. Solo evidencia: con la cámara horizontal falta en lecturas
     enteras (P02 calibración: 0 %), así que no puede ser requisito.
 """
@@ -39,11 +40,12 @@ BASE_FEATURES = [
 
 @dataclass(frozen=True)
 class WindowParams:
-    """Umbrales por cuadro (ajustados con exp02 P01/P02, 9 nov 2026)."""
+    """Umbrales por cuadro (ajustados con exp02 P01-P04 = conjunto de ajuste, 12 nov 2026)."""
     min_face_pts: int = 1          # presencia: puntos de la cara visibles (conf >= kpt_thr)
     phone_conf: float = 0.25
-    phone_max_area: float = 0.08   # área de la caja / área del cuadro
+    phone_max_area: float = 0.08   # área de la caja / área del cuadro; más grande = libro
     book_conf: float = 0.10
+    phone_min_area: float = 0.02   # más chico = celular sobre la mesa o falso
 
 
 DEFAULT_PARAMS = WindowParams()
@@ -81,7 +83,7 @@ def present_hit(feats: dict, p: WindowParams = DEFAULT_PARAMS) -> bool:
 def phone_hit(conf, area, p: WindowParams = DEFAULT_PARAMS) -> bool:
     """Celular en este cuadro. `area` = fracción del cuadro que ocupa la caja (NaN = sin caja)."""
     conf, area = _num(conf), _num(area)
-    return conf >= p.phone_conf and not math.isnan(area) and area < p.phone_max_area
+    return conf >= p.phone_conf and not math.isnan(area) and p.phone_min_area <= area < p.phone_max_area
 
 
 def book_hit(conf, p: WindowParams = DEFAULT_PARAMS) -> bool:
