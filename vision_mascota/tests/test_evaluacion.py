@@ -50,7 +50,8 @@ def test_replay_latencias_falsas_y_pausa(tmp_path):
     cel, aus = r.eventos
     assert (cel.estado, cel.motivo, cel.motivo_ok) == (NO_LEYENDO, CELULAR, True) and cel.latencia <= 4
     assert (aus.estado, aus.motivo) == (NO_LEYENDO, AUSENTE) and 4 <= aus.latencia <= 8
-    assert r.falsas == [] and r.pct_lectura_det == 0 and r.min_lectura > 1.5
+    assert r.falsas == [] and r.pct_lectura_det == 0
+    assert 1.8 <= r.min_lectura <= 2.0               # 60 + 40 + 40 s de lectura menos 2 gracias de 12 s
     tab = tabla_estados(r)
     assert tab["ausente"]["NO_LEYENDO/ausente"] >= 60 and tab["lectura_1"]["LEYENDO"] >= 95
     assert [c["estado"] for c in r.cambios()][:2] == ["CALIBRANDO", "LEYENDO"]

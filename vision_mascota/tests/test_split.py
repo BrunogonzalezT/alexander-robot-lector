@@ -57,3 +57,31 @@ def test_split_real_es_coherente(tmp_path):
         S.cargar(p)
     with pytest.raises(S.CandadoError):
         S.cargar(tmp_path / "no_existe.json")
+
+
+def test_candado_no_se_salta_con_copias_ni_enlaces(tmp_path):
+    real = S.SPLIT_PATH.parent / "20261109_P01_guion.csv"
+    copia = tmp_path / "20261109_P01_guion.csv"            # mismo nombre, otra carpeta
+    copia.write_text("t\n")
+    assert S.conjunto(copia) == S.FUERA
+    p05 = tmp_path / "20261120_P05_guion.csv"
+    p05.write_text("t\n")
+    enlace = tmp_path / "sub" / "20261109_P02_guion.csv"   # enlace con nombre de ajuste -> P05
+    enlace.parent.mkdir()
+    enlace.symlink_to(p05)
+    assert S.conjunto(enlace) != S.AJUSTE
+    with pytest.raises(S.CandadoError):
+        S.exigir_ajuste([copia])
+    if real.exists():
+        assert S.conjunto(real) == S.AJUSTE
+
+
+def test_los_scripts_llevan_el_candado(tmp_path):
+    import subprocess
+    raiz = Path(__file__).resolve().parents[1]
+    p05 = tmp_path / "20261120_P05_guion.csv"
+    p05.write_text("t\n")
+    for script, extra in (("eval_v5.py", []), ("replay_exp02.py", []), ("replay_mqtt.py", ["--port", "1"])):
+        r = subprocess.run([sys.executable, str(raiz / "scripts" / script), str(p05), *extra],
+                           capture_output=True, text=True, timeout=60)
+        assert r.returncode != 0 and "[candado]" in r.stderr and "Traceback" not in r.stderr, script

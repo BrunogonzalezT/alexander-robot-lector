@@ -49,6 +49,8 @@ class StateParams:
     t_duda: float = 20.0           # tiempo en DUDA antes de NO_LEYENDO (10 + 20 = 30 s)
     strong_ratio: float = 2.0      # d > 2·thr sostenido = clarísimo, sin pasar por DUDA
     t_strong: float = 6.0
+    n_exit: int = 2                # ventanas buenas seguidas para salir de la anomalía
+    book_exit: float = 0.1         # histéresis del libro visible
     book_ok: float = 0.2           # book_frac >= esto: se ve el libro, la cabeza rara se tolera (0 = apagado)
     book_rule: bool = False        # regla sin_libro (ver encabezado)
     book_min: float = 0.05         # book_frac por debajo = "no se ve libro"
@@ -86,6 +88,9 @@ class ReadingStateMachine:
         self.strong_since: float | None = None
         self.nobook_since: float | None = None
         self._t_prev: float | None = None
+        self._ok_n = 0
+        self.libro = False
+        self.nivel = 0                       # mirando_fuera: 0 tolerado, 1 DUDA, 2 NO_LEYENDO
 
     def desplazar(self, dt: float):
         """Corre los relojes `dt` s (una pausa no cuenta como tiempo mirando fuera)."""
@@ -112,6 +117,7 @@ class ReadingStateMachine:
             # Al volver, la persona empieza de cero: no hereda tiempo "mirando fuera".
             self.anom_since = self.strong_since = self.nobook_since = None
             self.phone = False
+            self.nivel = self._ok_n = 0
             return NO_LEYENDO, AUSENTE
 
         # 2) Celular
@@ -121,32 +127,38 @@ class ReadingStateMachine:
 
         # 3) Cabeza fuera de la línea base
         limite = thr * (p.exit_ratio if self.anom_since is not None else 1.0)
-        con_libro = p.book_ok > 0 and book_frac >= p.book_ok
         dt = t - self._t_prev if self._t_prev is not None else 0.0
         self._t_prev = t
-        if d > limite and con_libro:
-            # Se ve el libro: no escala, pero tampoco se borra lo acumulado (el reloj se
-            # congela), para que un libro que "parpadea" no reinicie la tolerancia.
+        # Salir de la anomalía pide n_exit ventanas buenas seguidas: una sola ventana baja
+        # no borra lo acumulado ni saca de DUDA/NO_LEYENDO.
+        self._ok_n = 0 if d > limite else self._ok_n + 1
+        anomalo = d > limite or (self.anom_since is not None and self._ok_n < p.n_exit)
+        # Libro visible, con histéresis (entra con book_ok, sale con book_exit).
+        self.libro = p.book_ok > 0 and (book_frac >= p.book_ok or (self.libro and book_frac > p.book_exit))
+        if not anomalo:
+            self.anom_since = self.strong_since = None
+            self.nivel = 0
+        elif self.libro:
+            # Se ve el libro: se tolera la postura. El reloj se congela (no se reinicia),
+            # así un libro que aparece un instante no borra la tolerancia ya gastada.
             if self.anom_since is not None:
                 self.anom_since += dt
             self.strong_since = None
-        elif d > limite:
+            self.nivel = 0
+        else:
             if self.anom_since is None:
                 self.anom_since = t
             if d > p.strong_ratio * thr:
                 if self.strong_since is None:
                     self.strong_since = t
-            else:
+            elif d <= limite or self.nivel < 2:
                 self.strong_since = None
             dur = t - self.anom_since
-            if self.strong_since is not None and t - self.strong_since >= p.t_strong:
-                return NO_LEYENDO, MIRANDO_FUERA
-            if dur >= p.t_tol + p.t_duda:
-                return NO_LEYENDO, MIRANDO_FUERA
-            if dur >= p.t_tol:
-                return DUDA, MIRANDO_FUERA
-        else:
-            self.anom_since = self.strong_since = None
+            fuerte = self.strong_since is not None and t - self.strong_since >= p.t_strong
+            nivel = 2 if fuerte or dur >= p.t_tol + p.t_duda else 1 if dur >= p.t_tol else 0
+            self.nivel = max(self.nivel, nivel)      # mientras dure la anomalía, nunca baja
+            if self.nivel:
+                return (NO_LEYENDO if self.nivel == 2 else DUDA), MIRANDO_FUERA
 
         # 4) Sin libro (opcional)
         if p.book_rule:

@@ -19,8 +19,9 @@ def test_mensaje_tiene_exactamente_el_contrato():
     assert m == {"ts": 1793577600.0, "sesion": "20261101_2130", "estado": "NO_LEYENDO", "motivo": "celular",
                  "d": 1.23, "umbral": 3.4, "presencia": 0.95, "libro": 0.8, "celular": 0.25,
                  "segundos_en_estado": 42}
-    m = M.mensaje(Estado(0, "LEYENDO", None, float("nan"), 2.0), "s", 1.0)
-    assert m["motivo"] is None and m["d"] == 0.0
+    m = M.mensaje(Estado(0, "LEYENDO", None, float("nan"), float("inf"), segundos_en_estado=-3), "s", 1.0)
+    assert m["motivo"] is None and m["d"] == 0.0 and m["umbral"] == 0.0 and m["segundos_en_estado"] == 0
+    json.dumps(m, allow_nan=False)                                # nunca NaN/Infinity en el JSON
     assert json.loads(json.dumps(m))["motivo"] is None            # null en JSON, no "None"
 
 
@@ -40,7 +41,7 @@ def _sesion(activa=True):
 def test_sesion_inicio_fin_pausa_reanuda():
     s, reloj = _sesion(activa=False)
     assert not s.activa and s.push(0.0, LEE) is None and not s.comando("pausa")
-    assert s.comando("inicio") and s.activa and len(s.sesion) == 13
+    assert s.comando("inicio") and s.activa and len(s.sesion) == 15
     est = [s.push(t * 0.5, LEE) for t in range(10)]
     assert any(e is not None and e.estado == CALIBRANDO for e in est)
     pipe1 = s.pipe
@@ -51,8 +52,10 @@ def test_sesion_inicio_fin_pausa_reanuda():
     s.push(8.5, LEE)
     assert not pipe1.en_pausa
     assert s.comando("fin") and not s.activa and s.push(9.0, LEE) is None
-    reloj["t"] += 120
+    id1 = s.sesion
+    reloj["t"] += 5                                                     # mismo minuto
     assert s.comando("inicio") and s.pipe is not pipe1 and s.pipe.baseline is None   # calibración nueva
+    assert s.sesion != id1 and s.t0 == reloj["t"]
     assert not s.comando("otro")
 
 
