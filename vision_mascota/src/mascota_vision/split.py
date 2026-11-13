@@ -6,6 +6,9 @@ Si se ajustan umbrales y se mide con los mismos datos, el resultado no vale. Por
   * las sesiones de prueba solo se abren con `abrir_prueba(rutas, quien)`: exige que el
     código esté en commit (umbrales congelados) y deja registro en `aperturas_prueba.log`.
 
+Límite conocido: el candado mira el nombre y la carpeta del archivo, no su contenido.
+Evita el descuido, no la trampa deliberada (renombrar un CSV dentro de data/exp02).
+
 Una sesión se reconoce por el nombre del archivo: `AAAAMMDD_Pnn_<sesion>[...].csv`. Los
 derivados (p. ej. `..._frames_replay_stai.csv`) heredan el conjunto de su sesión.
 """
@@ -44,11 +47,14 @@ def cargar(path: Path | None = None) -> dict:
 def conjunto(ruta, split: dict | None = None) -> str:
     """'ajuste', 'prueba' o 'fuera' para un archivo de sesión."""
     split = split or cargar()
-    m = _NOMBRE.match(Path(ruta).name)
+    real = Path(ruta).resolve()              # un enlace simbólico vale por el archivo al que apunta
+    m = _NOMBRE.match(real.name)
     if not m:
         return FUERA
+    if real.exists() and real.parent != SPLIT_PATH.parent.resolve():
+        return FUERA                         # copias fuera de data/exp02 no cuentan como ajuste
     sesion, participante = m.group(1), m.group(2)
-    resto = Path(ruta).stem[len(sesion):]
+    resto = real.stem[len(sesion):]
     # La persona manda: cualquier archivo de un participante de prueba es de prueba.
     if participante in split["prueba"]["participantes"] or sesion in split["prueba"]["sesiones"]:
         return PRUEBA

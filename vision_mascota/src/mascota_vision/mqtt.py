@@ -52,7 +52,8 @@ def parse_control(payload) -> str | None:
 
 
 def id_sesion(ts: float | None = None) -> str:
-    return datetime.fromtimestamp(ts if ts is not None else time.time()).strftime("%Y%m%d_%H%M")
+    # Con segundos: fin + inicio en el mismo minuto no deben compartir id.
+    return datetime.fromtimestamp(ts if ts is not None else time.time()).strftime("%Y%m%d_%H%M%S")
 
 
 class Sesion:

@@ -45,6 +45,8 @@ def main():
     ap.add_argument("--esperar-inicio", action="store_true")
     ap.add_argument("--hasta", type=float, default=0, help="segundos de sesión a reproducir (0 = todo)")
     a = ap.parse_args()
+    if a.velocidad <= 0:
+        ap.error("--velocidad debe ser mayor que 0")
     split.exigir_ajuste([a.csv])
 
     pub = Publicador(a.host, a.port, client_id="mascota-vision-replay")
@@ -64,7 +66,7 @@ def main():
             if espera > 0:
                 time.sleep(espera)
             for cmd in pub.comandos():
-                if cmd == "inicio":
+                if cmd == "inicio" and not ses.activa:
                     desfase = t                          # la sesión nueva empieza en este cuadro
                 pausa_ctl = {"pausa": True, "reanuda": False, "fin": False}.get(cmd, pausa_ctl)
                 if ses.comando(cmd, t - desfase):
@@ -89,4 +91,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except split.CandadoError as e:
+        sys.exit(f"[candado] {e}")

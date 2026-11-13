@@ -102,4 +102,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except split.CandadoError as e:
+        sys.exit(f"[candado] {e}")

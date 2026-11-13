@@ -21,13 +21,14 @@ class AttentionPipeline:
     def __init__(self, calib_s: float = 90.0, min_calib_frames: int = 100,
                  window_s: float = 10.0, hop_s: float = 2.0, params: StateParams | None = None,
                  window_params: WindowParams | None = None, min_span_s: float = 4.0,
-                 min_calib_windows: int = 10):
+                 min_calib_windows: int = 10, max_pausa_s: float = 30.0):
         self.calib_s = calib_s
         self.min_calib_frames = min_calib_frames
         self.min_calib_windows = min_calib_windows   # sin ventanas el umbral quedaría en el mínimo
         self.agg = WindowAggregator(window_s, hop_s, params=window_params or WindowParams())
         self.sm = ReadingStateMachine(params)
         self.window_s = window_s
+        self.max_pausa_s = max_pausa_s      # pausa sin `reanuda`: se reanuda sola
         self.min_span_s = min_span_s        # ventana más corta que esto: no se decide nada
         self.baseline: Baseline | None = None
         self._calib_frames: list[np.ndarray] = []
@@ -51,12 +52,14 @@ class AttentionPipeline:
 
     def reanudar(self, t: float, settle_s: float = 1.0):
         """Reanuda `settle_s` segundos después de `t` (la imagen tarda en estabilizarse)."""
-        if self._pausa_desde is not None:
+        if self._pausa_desde is not None and self._reanuda_en is None:   # repetido: no pospone
             self._reanuda_en = t + settle_s
 
     def _pausado(self, t: float) -> bool:
         if self._pausa_desde is None:
             return False
+        if self._reanuda_en is None and t - self._pausa_desde >= self.max_pausa_s:
+            self._reanuda_en = t            # el "reanuda" nunca llegó: no quedarse mudo
         if self._reanuda_en is None or t < self._reanuda_en:
             return True
         self.sm.desplazar(t - self._pausa_desde)

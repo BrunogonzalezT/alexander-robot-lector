@@ -47,9 +47,45 @@ def test_mirando_fuera_tolera_duda_y_no_leyendo():
     assert s[34] == (DUDA, MIRANDO_FUERA) and s[36] == (NO_LEYENDO, MIRANDO_FUERA)   # >= 35 s
     # histéresis: d un poco abajo del umbral todavía no regresa a LEYENDO
     assert _up(sm, 40, d=1.8) == (NO_LEYENDO, MIRANDO_FUERA)
-    assert _up(sm, 42, d=1.0) == (LEYENDO, None)
+    assert _up(sm, 42, d=1.0) == (NO_LEYENDO, MIRANDO_FUERA)          # una ventana buena no basta
+    assert _up(sm, 44, d=1.0) == (LEYENDO, None)                      # dos seguidas sí
     # d > 2·thr sostenido 6 s: NO_LEYENDO sin pasar por DUDA
-    assert [_up(sm, t, d=9.0) for t in (44, 46, 48, 50)] == [(LEYENDO, None)] * 3 + [(NO_LEYENDO, MIRANDO_FUERA)]
+    assert [_up(sm, t, d=9.0) for t in (46, 48, 50, 52)] == [(LEYENDO, None)] * 3 + [(NO_LEYENDO, MIRANDO_FUERA)]
+    # ...y no baja a DUDA ni a LEYENDO mientras d siga sobre el umbral
+    assert all(_up(sm, t, d=3.0) == (NO_LEYENDO, MIRANDO_FUERA) for t in range(54, 70, 2))
+
+
+def test_no_parpadea_con_senales_en_el_borde():
+    def cambios(seq):
+        return sum(a != b for a, b in zip(seq, seq[1:]))
+    sm = ReadingStateMachine(StateParams(book_ok=0.2, book_exit=0.1))
+    libro = [_up(sm, t, d=3.0, book=0.21 if (t // 2) % 2 else 0.19) for t in range(0, 120, 2)]
+    assert cambios(libro) <= 1                                        # libro rondando book_ok
+    sm = ReadingStateMachine(P)
+    osc = [_up(sm, t, d=2.1 if (t // 2) % 2 else 1.5)[0] for t in range(0, 120, 2)]
+    assert osc[-1] == NO_LEYENDO and cambios(osc) == 2                # d cruzando 0.8·thr: sí detecta
+
+
+def test_pausa_no_cuenta_como_tiempo_mirando_fuera():
+    sm = ReadingStateMachine(P)
+    for t in range(0, 10, 2):
+        _up(sm, t, d=3.0)
+    sm.desplazar(100)                                                 # gesto del servo de 100 s
+    e = sm.update(110, 1.0, 0.0, 0.0, 3.0, 2.0, {})
+    assert (e.estado, e.segundos_en_estado) == (LEYENDO, 10.0)        # lleva 10 s, no 110
+    assert _up(sm, 114, d=3.0) == (LEYENDO, None) and _up(sm, 116, d=3.0)[0] == DUDA
+
+
+def test_umbral_de_la_linea_base():
+    X = np.array([[_frame()[k] for k in BASE_FEATURES] for _ in range(200)])
+    W = [np.median(X[i:i + 20], axis=0) for i in range(0, 180, 4)]
+    b = fit_baseline(X, W, BASE_FEATURES)
+    dw = np.array([b.distance(w) for w in W])
+    assert np.isclose(b.thr, max(1.5, 1.3 * np.percentile(dw, 99)))   # 1.3 × p99, mínimo 1.5
+    assert fit_baseline(X, [], BASE_FEATURES).thr == 1.5
+    lejos = X[0].copy()
+    lejos[BASE_FEATURES.index("head_pitch_deg")] -= 40
+    assert b.distance(lejos) > 2 * b.thr
 
 
 def test_reglas_duras_con_histeresis():
@@ -179,3 +215,17 @@ def test_libro_que_parpadea_no_reinicia_la_tolerancia():
     # d alta 80 s; el libro aparece 1 de cada 4 ventanas: debe terminar detectando
     est = [_up(sm, t, d=3.0, book=0.25 if (t // 2) % 4 == 0 else 0.1)[0] for t in range(0, 80, 2)]
     assert DUDA in est and est[-1] in (DUDA, NO_LEYENDO)
+
+
+def test_reanuda_repetido_no_pospone_y_pausa_tiene_limite():
+    pipe = AttentionPipeline(calib_s=60, params=P, max_pausa_s=30)
+    _, t = _correr(pipe, [("calib", 130, {})])
+    pipe.pausar(t)
+    for k in range(6):                            # la mascota repite "reanuda" cada 0.5 s
+        pipe.reanudar(t + 0.5 * k, settle_s=1.0)
+        pipe.push(t + 0.5 * k, _frame())
+    assert not pipe.en_pausa                      # reanudó 1 s después del PRIMERO
+    pipe.pausar(t + 10)                           # y el "reanuda" nunca llega
+    assert pipe.push(t + 35, _frame()) is None and pipe.en_pausa
+    pipe.push(t + 41, _frame())
+    assert not pipe.en_pausa                      # se reanuda sola a los 30 s
