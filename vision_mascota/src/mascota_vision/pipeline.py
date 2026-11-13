@@ -37,8 +37,6 @@ class AttentionPipeline:
         self._t_prev: float | None = None
         self._pausa_desde: float | None = None
         self._reanuda_en: float | None = None
-        self.last_window = None
-        self.last_estado: Estado | None = None
 
     # ---- pausa
     @property
@@ -79,8 +77,6 @@ class AttentionPipeline:
             self._activo += max(0.0, t - self._t_prev)
         self._t_prev = t
         w = self.agg.push(t, feats, phone, book)
-        if w is not None:
-            self.last_window = w            # para el HUD/log (book_frac, presencia)
         if self.baseline is None:
             est = self._calibrate(t, feats, w)
         elif w is None or w.extra["span_s"] < self.min_span_s:
@@ -89,8 +85,6 @@ class AttentionPipeline:
             d = self.baseline.distance(w.x) if w.present_frac > 0 else 0.0
             z = self.baseline.zscores(w.x) if w.present_frac > 0 else {}
             est = self.sm.update(t, w.present_frac, w.phone_frac, w.book_frac, d, self.baseline.thr, z)
-        if est is not None:
-            self.last_estado = est
         return est
 
     def _calibrate(self, t, feats, w) -> Estado | None:
