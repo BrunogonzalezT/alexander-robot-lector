@@ -62,3 +62,10 @@ Conceptos clave del proyecto, en pocas líneas. Claude agrega viñetas al cerrar
 - **Revisar antes de regrabar:** primero se mide por paso (presencia, puntos de la cara, celular, pausas). Regrabar solo si falta lo que el experimento necesita. Aquí no faltaba nada.
 - **Un cambio de montaje también es dato:** la cámara quedó del lado contrario. Como los rasgos se normalizan con `facing`, esas sesiones prueban que el sistema no depende del lado.
 - **Las pausas se etiquetan, no se borran:** las filas `x` siguen en el CSV y el evaluador las salta. Así se sabe qué se excluyó y por qué.
+
+## Split, máquina de estados y MQTT (12 nov 2026)
+- **Candado ajuste/prueba:** si ajustas umbrales y mides con los mismos datos, el resultado sale mejor de lo que es. El candado está en el código (no en la buena voluntad): la prueba solo se abre con el código en commit y deja registro.
+- **Histéresis:** se entra a un estado con un umbral y se sale con otro más exigente (presencia 0.5 / 0.7). Así el estado no parpadea cuando la señal ronda el umbral.
+- **Una métrica también tiene errores:** contar solo las alarmas que "empiezan" en lectura escondía las que venían arrastradas, y redondear 20.5 a 20 escondía un incumplimiento. Hay que auditar el evaluador igual que el código.
+- **MQTT desacopla:** la visión publica un JSON con un contrato fijo y la mascota se suscribe; cada parte se prueba sola (`replay_mqtt.py` + `mosquitto_sub`). El tópico de control va en sentido contrario.
+- **Evidencia a favor contra regla dura:** el libro no se ve siempre, así que no puede ser requisito; pero cuando sí se ve, sirve para perdonar una postura rara.
