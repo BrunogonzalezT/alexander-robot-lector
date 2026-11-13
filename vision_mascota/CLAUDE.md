@@ -24,10 +24,16 @@ Lee estos archivos al empezar (copias de los documentos del proyecto en claude.a
   1. YOLOv8n-pose a 2 fps.
   2. Rasgos por cuadro (`features.py`).
   3. Ventanas de 10 s.
-  4. Calibración de 60–90 s al inicio de cada sesión: media μ y covarianza Σ.
-  5. Distancia de Mahalanobis respecto a la línea base, con umbral en el percentil 99.
-  6. Reglas duras para ausencia y celular.
-  7. Máquina de estados: CONCENTRADO, PENSANDO (tolerancia de ~15 s), PAUSA/AUSENTE (ir al baño no es distracción), SOMNOLIENTO, DISTRAÍDO y **DUDA**.
+  4. Calibración de 90 s al inicio de cada sesión: media μ y covarianza Σ.
+  5. Distancia de Mahalanobis respecto a la línea base; umbral = 1.3 × percentil 99 de las ventanas de calibración (mínimo 1.5).
+  6. Reglas duras para ausencia y celular. El celular y el libro salen de un detector YOLO COCO (`detector.py`).
+  7. Máquina de estados (`states.py`, clase `ReadingStateMachine`): **CALIBRANDO, LEYENDO, DUDA, NO_LEYENDO**, con motivo `ausente`, `celular`, `mirando_fuera` o `sin_libro`. Prioridad de las reglas:
+     1. `ausente`: presencia de la ventana < 0.5 → NO_LEYENDO.
+     2. `celular`: celular en ≥ 20 % de los cuadros → NO_LEYENDO.
+     3. `mirando_fuera`: d > umbral. Se tolera 10 s (sigue LEYENDO), luego DUDA, y a los 30 s NO_LEYENDO. Si d > 2 × umbral durante 6 s pasa directo a NO_LEYENDO. Si se ve el libro, la postura rara se tolera.
+     4. `sin_libro`: **apagada por defecto** (`book_rule=False`); con la cámara horizontal el libro plano no se ve.
+
+     Todas las salidas tienen histéresis. "Detección" = entrar a DUDA o a NO_LEYENDO. Los valores exactos están en `StateParams`; **el código manda sobre este archivo**.
 - **Estado DUDA:** cuando no está segura, la mascota **pregunta** en vez de regañar.
 - **Privacidad (RNF-06):** nunca guardar imágenes; los CSV solo llevan números. `--stream` es solo para desarrollo.
 
@@ -72,7 +78,19 @@ python3 scripts/exp01_pose_live.py --backend stai --model auto --src /dev/video7
 tar --exclude=.venv --exclude=data -czf - . | ssh root@IP_PLACA "mkdir -p /home/root/vision_mascota && tar -xzf - -C /home/root/vision_mascota"
 scp root@IP_PLACA:/home/root/vision_mascota/data/*.csv data/
 python scripts/analyze_exp01.py data/<archivo>.csv
+
+# Sistema en vivo (pose + detector + máquina de estados); --mqtt publica el contrato §7.6
+python scripts/mascota_vivo.py --backend tflite --src 0 --mqtt localhost
+
+# Replay de las sesiones de AJUSTE del experimento 02 (línea de tiempo, latencias, falsas alarmas)
+python scripts/replay_exp02.py --linea
+python scripts/eval_v5.py data/exp02/20261109_P01_guion.csv
+
+# Publicar una sesión grabada por MQTT, sin cámara
+python scripts/replay_mqtt.py data/exp02/20261109_P01_guion.csv --velocidad 10
 ```
+
+**Candado de datos:** `data/exp02/split.json` separa ajuste (P01–P04) y prueba (P05–P06). Los scripts rechazan lo que no sea de ajuste. `--abrir-prueba` solo se usa una vez, al final, con el código en commit y sin cambiar umbrales.
 
 ## Estructura
 
@@ -81,9 +99,17 @@ python scripts/analyze_exp01.py data/<archivo>.csv
 - `src/mascota_vision/camera.py`: hilo de captura que siempre entrega el cuadro más reciente, con varios métodos de respaldo para abrir la cámara.
 - `scripts/exp01_pose_live.py`: experimento en vivo con etiquetas y CSV.
 - `scripts/analyze_exp01.py`: gráficas y tabla de separación de rasgos.
-- `src/mascota_vision/window.py`, `baseline.py`, `states.py`, `pipeline.py`: semana 2 (ventanas de 10 s, línea base y Mahalanobis, máquina de estados).
-- `scripts/replay_session.py`: pasa un CSV por la tubería y mide falsas alarmas y latencias.
-- `tests/`: pruebas del decodificador y de los rasgos.
+- `src/mascota_vision/window.py`, `baseline.py`: ventanas de 10 s (salto de 2 s), línea base y Mahalanobis.
+- `src/mascota_vision/states.py`: máquina de estados de lectura (ver arriba).
+- `src/mascota_vision/pipeline.py`: `AttentionPipeline` une ventanas, línea base y estados; tiene `pausar` / `reanudar` para los gestos del servo.
+- `src/mascota_vision/detector.py`: detector de objetos (celular y libro).
+- `src/mascota_vision/mqtt.py`: publica `mascota/vision/estado` y obedece `mascota/vision/control` (`inicio`, `fin`, `pausa`, `reanuda`).
+- `src/mascota_vision/split.py`: candado ajuste/prueba.
+- `src/mascota_vision/exp02.py`, `evaluacion.py`: guion del experimento 02 y replay con latencias y falsas alarmas.
+- `scripts/mascota_vivo.py`: el sistema en vivo.
+- `scripts/record_exp02.py`, `replay_frames.py`, `replay_exp02.py`, `eval_v5.py`, `replay_mqtt.py`: grabación y evaluación del experimento 02.
+- `scripts/replay_session.py`: replay del experimento 01 (octubre).
+- `tests/`: pruebas de decodificador, rasgos, ventanas, estados, candado, evaluación y MQTT.
 
 ## Plan (5 semanas; meta: terminar en 3 y usar 2 para pruebas)
 
@@ -94,9 +120,9 @@ python scripts/analyze_exp01.py data/<archivo>.csv
 
 **Hecho (18 oct):** experimento 01 (frente y diagonal) → se eligió la **diagonal**. Semana 2 implementada y probada con replay (`scripts/replay_session.py`). Resultados en `../contexto/decisiones_vision.md`.
 
-**Siguiente tarea:**
-- Conectar `AttentionPipeline` al script en vivo y grabar una sesión larga (≥ 15 min) de estudio real en diagonal para medir RNF-04.
-- Semana 3: detector de celular (ahora obligatorio) y MQTT.
+**Hecho (12 nov):** detector de celular y libro, experimento 02 con guion (P01–P04), candado ajuste/prueba, máquina de estados nueva (V6) y publicador MQTT (V7).
+
+**Siguiente tarea:** ver `../contexto/estado_sesion.md`, que es lo que se mantiene al día.
 
 ## Reglas para Claude
 
