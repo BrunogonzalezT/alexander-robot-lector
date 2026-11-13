@@ -202,3 +202,36 @@
 - **Celular visible (objetivo cumplido):** cuadros con celular (conf ≥ 0.25 y área < 0.08) en el paso `celular`: P03 78 %, P04 53 % (P01 14 %, P02 0 %). Los falsos por libro se van con el filtro de área: P04 `libro_en_manos` 80 % → 0 %.
 - Ausente: presencia cruda 15–16 %; segunda persona en cuadro ≤ 3.4 % (P02 tenía 82 % en `mirando_fuera`).
 - P04 `libro_en_manos`: `head_pitch_deg` válido solo en 17.5 % (cara de frente a la cámara, |dx| < 0.15); queda `nose_drop`.
+
+**12 nov 2026: split, reajuste de V5, V6 (máquina de lectura) y V7 (MQTT)**
+
+*Split (decisión de Bruno).* Ajuste = `20261109_P01`, `20261109_P02`, `20261111_P03`, `20261111_P04` (`_guion`). Prueba = P05 y P06, **pendientes de grabar con la cámara del robot**. `data/exp02/split.json` + candado en `split.py`: los scripts (`eval_v5`, `replay_exp02`, `replay_mqtt`) y `evaluacion.replay()` rechazan lo que no sea de ajuste; la prueba solo se abre con `--abrir-prueba`, con el código en commit, sin umbrales por línea de comandos, y queda registro en `aperturas_prueba.log`.
+
+*V5 reajustado con P01–P04.*
+- **Celular = conf ≥ 0.25 y área entre 2 % y 8 % del cuadro** (antes solo < 8 %). En P03 un celular quieto sobre la mesa (área ~1 %) daba 22 ventanas falsas; el celular en la mano mide 3–6 %. `phone_enter` 0.15 → **0.20** (4 de 20 cuadros), salida en 0.10. Resultado: 0 ventanas falsas en las 4 sesiones; celular detectado en P03 y P04 (100 % de ventanas), P01 a medias y P02 no (en ambas quedó fuera de cuadro).
+- **Una caja de "cell phone" de área ≥ 8 % cuenta como libro** (`book_like_phone`): es el libro sostenido.
+
+*V6: `states.py` reescrito* (`ReadingStateMachine`): CALIBRANDO / LEYENDO / DUDA / NO_LEYENDO con motivo `ausente`, `celular`, `mirando_fuera`, `sin_libro`. Prioridad: ausente > celular > mirando_fuera > sin_libro. Desaparecen PENSANDO (ahora es LEYENDO con tolerancia) y SOMNOLIENTO (no está en el contrato).
+- **Cambios respecto a §4, ajustados con P01–P04:** tolerancia de mirar fuera **10 s** (§4: 15) y NO_LEYENDO a los **30 s** (§4: 35); ausente con presencia < **0.5** de la ventana (antes 0.3), sale con 0.7; celular con 4 de 20 cuadros (§4: "≥ 5 s").
+- **Libro visible tolera la cabeza "rara"** (`book_ok` 0.2): si `book_frac` ≥ 0.2, la anomalía no escala y su reloj se congela. Sin esta regla, leer con el libro en las manos da falsas alarmas (8 en vez de 3–4).
+- **`sin_libro` queda apagado** (decisión del 8 nov: el libro plano no se ve con la cámara horizontal). Consecuencia: **el RNF-01 de "sin libro" no se puede cumplir** con este encuadre; cuando se detecta es porque cambia la postura (22–26 s, con otro motivo).
+- **Pausa** (`pipeline.pausar/reanudar`, §7.5): se ignoran los cuadros, la ventana empieza vacía al reanudar (mínimo 4 s para decidir) y los relojes no cuentan la pausa. Las filas `x` del exp02 se reproducen como pausas. La calibración exige 90 s activos y ≥ 10 ventanas completas.
+
+*Resultado de V6 en el conjunto de AJUSTE* (`scripts/replay_exp02.py`; no es la medición final, esa es con P05–P06):
+
+| Evento | RNF-01 | P01 | P02 | P03 | P04 | Cumplen |
+|---|---|---|---|---|---|---|
+| celular | < 10 s | 28.0 | no | ya en falsa alarma | 8.5 | 1 de 4 |
+| mirando_fuera | < 20 s | 20.5 | 22.5 | ya en falsa alarma | 20.5 | 0 de 4 |
+| ausente | < 10 s | 10.5 | 14.5 | 10.0 | 10.5 | 0 de 4 |
+| sin_libro | < 20 s | 24.5 | 26.5 | 24.0 | 22.5 | 0 de 4 |
+
+- **Falsas alarmas: 4 en 28.7 min de lectura = 1.4 cada 10 min** (RNF-02: < 1). P01 1 (arrastrada: tarda en volver a LEYENDO después de `mirando_fuera`), P02 0, **P03 3** (14.9 % de su lectura en DUDA/NO_LEYENDO; umbral d = 3.79), P04 0.
+- **Lectura honesta:** hoy no se cumple ni RNF-01 ni RNF-02, por poco en `mirando_fuera` y `ausente` (0.5 s) y por P03 en falsas alarmas. La ausencia tiene un piso de ~8–10 s por diseño (ventana de 10 s + salto de 2 s + lo que tarda la persona en salir). Con `absent_enter` 0.7 bajaría a 8–8.5 s sin ausencias falsas en ajuste, pero es frágil (3 s sin cara ya es "ausente"): **sin decidir**.
+- **Riesgos para P05–P06 (cámara del robot, lente ~100°):** las áreas del celular (2–8 % del cuadro) dependen de la lente; con el OV5640 el celular puede caer bajo 2 %. Hay que grabar al menos una sesión de AJUSTE con la cámara final antes de abrir la prueba, o normalizar el área por el tamaño de la cabeza.
+- **Estabilidad (tras el probador):** el nivel de `mirando_fuera` nunca baja mientras dure la anomalía (NO_LEYENDO ya no regresa a DUDA); salir pide **2 ventanas buenas seguidas** (`n_exit`); el libro visible tiene histéresis (entra con 0.2, sale con 0.1). Los números de ajuste casi no cambiaron (P02 `mirando_fuera` 20.5 → 22.5 s).
+- Pendiente: el replay usa la mejor caja por cuadro y el vivo todas, y el vivo alterna vistas; si la persona no está durante la calibración se queda en CALIBRANDO sin avisar; el candado mira nombre y carpeta, no contenido.
+
+*V7: `mqtt.py`* (paho-mqtt 2.x). `mascota/vision/estado`: un JSON por ventana (cada 2 s) con exactamente los campos de §7.6. `mascota/vision/control`: `inicio` (sesión y calibración nuevas; se ignora si ya hay sesión activa), `fin` (deja de publicar), `pausa`, `reanuda` (+1 s; repetido no pospone; una pausa sin `reanuda` termina sola a los 30 s). El id de sesión lleva segundos (`AAAAMMDD_HHMMSS`; §7.6 mostraba `AAAAMMDD_HHMM`: **avisar a quien programa la mascota**). Comandos inválidos o retenidos se ignoran. `mascota_vivo.py --mqtt HOST[:PUERTO] [--esperar-inicio]`; `scripts/replay_mqtt.py <csv>` publica una sesión grabada como si fuera en vivo (sirve para desarrollar la mascota sin cámara). **Probado con `mosquitto_sub`/`mosquitto_pub`** contra un broker local: 316–348 mensajes válidos por sesión y los 4 comandos. Sin testamento (LWT): la mascota debe tratar > 6 s sin mensajes como "visión caída". El detector en vivo ahora corre con conf 0.05, igual que en la grabación.
+
+*Revisión con agentes (auditor y probador).* El auditor encontró y se corrigió: la métrica de falsas alarmas no contaba episodios arrastrados; la latencia daba crédito a una falsa alarma previa (P03 salía con 0 s); la tabla redondeaba 20.5 a 20; una segunda `pausa` durante la espera de `reanuda` se perdía; el vivo filtraba libros con conf < 0.2 aunque el umbral es 0.10; `--abrir-prueba` aceptaba cambiar umbrales. El probador (33 mutaciones, secuencias adversas, MQTT de punta a punta) encontró y se corrigió: el estado parpadeaba DUDA ↔ LEYENDO con el libro rondando el umbral; NO_LEYENDO bajaba a DUDA; un `inicio` repetido desfasaba `replay_mqtt`; el candado se saltaba con una copia en otra carpeta o un enlace simbólico. Quedan 111 pruebas.

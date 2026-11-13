@@ -1,12 +1,23 @@
-# Dónde nos quedamos (12 nov 2026)
+# Dónde nos quedamos (12 nov 2026, tarde)
 ## Hecho
-- **P03 y P04 grabados** (11 nov, sin cuadros): completos, el celular se ve (78 % y 53 % en `celular`). **No hay que regrabar.** Detalle en `decisiones_vision.md` (11 nov).
-- Ojo: en P03–P04 la cámara quedó del lado contrario al de P01–P02, y las pausas `x` caen al inicio de `calibracion`.
+- P03 y P04 grabados y revisados (no hay que regrabar).
+- **Split:** ajuste = P01–P04; prueba = P05–P06 (sin grabar). `data/exp02/split.json` con candado.
+- **V5 reajustado, V6 y V7 terminados y en commit** (111 pruebas). Detalle y números en `decisiones_vision.md` (12 nov).
+- MQTT probado con `mosquitto_sub` contra un broker temporal. **En la laptop no está instalado mosquitto** (`sudo apt install mosquitto mosquitto-clients`).
+- Auditor y probador (agentes) revisaron todo; correcciones aplicadas.
+
+## Números de V6 en ajuste (aún no cumple)
+- mirando_fuera 20.5–22.5 s (meta < 20), ausente 10–14.5 s (meta < 10), celular 8.5 s cuando se ve.
+- Falsas alarmas 1.4 cada 10 min (meta < 1); 3 de 4 son de P03.
 
 ## Siguiente, en orden
-1. `data/exp02/split.json` (Bruno decide ajuste/prueba) con el candado en código.
-2. `eval_v5.py` con P03–P04 sin reajustar umbrales.
-3. Commit de V5 (los cambios siguen sin commit).
+1. Decidir: ¿`absent_enter` 0.7 (ausente en ~8.5 s, más frágil) o aceptar ~10.5 s y ajustar el RNF?
+2. Investigar P03 (umbral d bajo, 15 % de lectura en alarma).
+   - Avisar al equipo de la mascota: el id de sesión ahora es `AAAAMMDD_HHMMSS` y `inicio` se ignora si ya hay sesión.
+3. Grabar **una sesión de ajuste con la cámara del robot** (OV5640) antes de P05–P06: las áreas del celular dependen de la lente.
+4. Grabar P05–P06 y medir una sola vez con `--abrir-prueba`.
+5. V9 `evaluate.py` (tabla final), V1 en la `mp1` (detector en la NPU), probar `mascota_vivo.py --mqtt` en la placa.
+6. Actualizar `vision_mascota/CLAUDE.md` (todavía describe los estados viejos).
 
 # Dónde nos quedamos (9 nov 2026, tarde)
 ## Hecho
