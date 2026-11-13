@@ -69,3 +69,8 @@ Conceptos clave del proyecto, en pocas líneas. Claude agrega viñetas al cerrar
 - **Una métrica también tiene errores:** contar solo las alarmas que "empiezan" en lectura escondía las que venían arrastradas, y redondear 20.5 a 20 escondía un incumplimiento. Hay que auditar el evaluador igual que el código.
 - **MQTT desacopla:** la visión publica un JSON con un contrato fijo y la mascota se suscribe; cada parte se prueba sola (`replay_mqtt.py` + `mosquitto_sub`). El tópico de control va en sentido contrario.
 - **Evidencia a favor contra regla dura:** el libro no se ve siempre, así que no puede ser requisito; pero cuando sí se ve, sirve para perdonar una postura rara.
+
+## Limpieza de código sin cambiar el comportamiento (12 nov 2026)
+- **Foto antes y después:** se guarda la salida de los scripts de evaluación antes de limpiar y se compara con `diff` al final. Si cambia un número, la "limpieza" cambió el comportamiento.
+- **"Sin uso" no es lo mismo que "muerto":** las herramientas (`ruff`, `vulture`) marcan funciones que llama una librería (`do_GET`, callbacks de MQTT) o que solo corren en la placa. Cada hallazgo se revisa a mano.
+- **Reportar primero, borrar después:** de 6 candidatos se quitaron 4; los otros 2 eran código duplicado y datos sin leer, que no estorban y sí tenían riesgo.
