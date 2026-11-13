@@ -49,7 +49,7 @@ def test_framefolder_salta_imagen_corrupta(carpeta):
     (carpeta / "000001b.jpg").write_bytes(b"no es jpeg")
     ff = FrameFolder(str(carpeta))
     leidos = []
-    while (r := ff.read())[0]:
+    while ff.read()[0]:
         leidos.append(ff.name)
     assert "000001b.jpg" not in leidos and len(leidos) == 4
 
