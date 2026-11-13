@@ -6,7 +6,6 @@ El producto final no debe incluir esto (RNF-06: el video no sale del sistema).""
 from __future__ import annotations
 
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import cv2
