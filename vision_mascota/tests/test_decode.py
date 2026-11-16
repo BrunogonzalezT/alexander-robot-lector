@@ -56,3 +56,29 @@ def test_features_profile():
 def test_absent():
     f, p = FeatureExtractor()([])
     assert f["present"] == 0 and p is None
+
+
+def test_decode_nms_numpy_igual_a_cv2_dnn():
+    """El NMS en numpy (la placa no tiene cv2.dnn) da lo mismo que NMSBoxesBatched."""
+    import cv2
+    import numpy as np
+    import pytest
+    from mascota_vision.detector import decode
+    if not hasattr(cv2, "dnn"):
+        pytest.skip("cv2.dnn no disponible")
+    rng = np.random.default_rng(1)
+    for _ in range(20):
+        n = 300
+        raw = np.zeros((84, n), np.float32)
+        raw[0:2] = rng.uniform(0.2, 0.8, (2, n))           # cx, cy normalizados
+        raw[2:4] = rng.uniform(0.05, 0.4, (2, n))          # w, h
+        for j in range(n):
+            raw[4 + rng.choice([0, 67, 73]), j] = rng.uniform(0, 1)
+        b, s, c = decode(raw, 0.05, 0.5, size=320)
+        # referencia con OpenCV
+        bx = raw[:4].T * 320; sc_all = raw[4:].T; cl = sc_all.argmax(1); sc = sc_all[np.arange(n), cl]
+        k = sc >= 0.05; bx, sc, cl = bx[k], sc[k], cl[k]
+        xywh = np.column_stack([bx[:, 0] - bx[:, 2] / 2, bx[:, 1] - bx[:, 3] / 2, bx[:, 2], bx[:, 3]])
+        idx = np.array(cv2.dnn.NMSBoxesBatched(xywh.tolist(), sc.tolist(), cl.tolist(), 0.05, 0.5), int).reshape(-1)
+        assert sorted(np.round(s, 5)) == sorted(np.round(sc[idx], 5))
+        assert len(b) == len(idx)

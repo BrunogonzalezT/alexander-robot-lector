@@ -51,8 +51,9 @@ class DetectorHilo:
         self._ev = threading.Event()
         self._lock = threading.Lock()
         self._vivo = True
-        self.dets, self.r, self.t_res, self.ms = [], {"cell phone": 0.0, "book": 0.0}, 0.0, []
+        self.dets, self.r, self.t_res, self.ms = [], {"celular": 0.0, "libro": 0.0}, 0.0, []
         self._por_vista = {"completo": [], "zona": []}
+        self.errores = 0
         threading.Thread(target=self._loop, daemon=True).start()
 
     def enviar(self, frame, person):
@@ -69,11 +70,17 @@ class DetectorHilo:
             with self._lock:
                 frame, person = self._frame, self._person
             t = time.time()
-            if vista == "completo":
-                d = self.det.detect(frame, "completo")
-            else:
-                x1, y1, x2, y2 = zona_trabajo(frame.shape, person)
-                d = self.det.detect(frame[y1:y2, x1:x2], "zona", (x1, y1)) if x2 - x1 > 32 and y2 - y1 > 32 else []
+            try:
+                if vista == "completo":
+                    d = self.det.detect(frame, "completo")
+                else:
+                    x1, y1, x2, y2 = zona_trabajo(frame.shape, person)
+                    d = self.det.detect(frame[y1:y2, x1:x2], "zona", (x1, y1)) if x2 - x1 > 32 and y2 - y1 > 32 else []
+            except Exception as e:      # antes el hilo moría en silencio y el celular dejaba de detectarse
+                self.errores += 1
+                if self.errores <= 3:
+                    print(f"[det] ERROR en el detector ({vista}): {e!r}", flush=True)
+                d = []
             self.ms.append((time.time() - t) * 1000)
             self._por_vista[vista] = d
             todas = self._por_vista["completo"] + self._por_vista["zona"]
@@ -82,7 +89,7 @@ class DetectorHilo:
 
     def ultimo(self):
         if time.time() - self.t_res > self.max_edad:
-            return [], {"cell phone": 0.0, "book": 0.0}
+            return [], {"celular": 0.0, "libro": 0.0}
         return self.dets, self.r
 
     def cerrar(self):
@@ -211,14 +218,14 @@ def main():
             ts_vistos.add(ts)
             feats, person = fx(people)
 
-            dets, r = [], {"cell phone": 0.0, "book": 0.0}
+            dets, r = [], {"celular": 0.0, "libro": 0.0}
             ph_hit = bk_hit = None              # sin detector: no cuentan en phone_frac/book_frac
             if hilo:
                 hilo.enviar(frame, person)
                 dets, r = hilo.ultimo()
                 lat_det = hilo.ms
                 ph_hit, bk_hit = hits_from_dets(dets, frame.shape, wp)
-            phone = r.get("cell phone", 0.0)
+            phone = r.get("celular", 0.0)
 
             if pub:
                 for cmd in pub.comandos():
@@ -237,7 +244,7 @@ def main():
                     ultimo = nuevo.clave
                 if log:
                     log.writerow([f"{nuevo.t:.1f}", nuevo.estado, nuevo.motivo, d, thr,
-                                  f"{phone:.2f}", f"{r.get('book', 0):.2f}",
+                                  f"{phone:.2f}", f"{r.get('libro', 0):.2f}",
                                   f"{lat_pose[-1]:.0f}", f"{lat_det[-1]:.0f}" if lat_det else ""])
 
             if time.time() - t_latido >= 10:
