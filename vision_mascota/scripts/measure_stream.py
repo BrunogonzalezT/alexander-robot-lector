@@ -3,11 +3,11 @@
 
 Uso (placa o PC):  python3 scripts/measure_stream.py http://192.168.4.1:81/stream --seg 60
 Solo usa la biblioteca estándar (no decodifica JPEG) para medir la red, no la CPU.
+No usa `statistics`: la imagen de la MP257 no lo trae.
 No guarda imágenes (RNF-06).
 """
 import argparse
 import json
-import statistics
 import time
 import urllib.request
 from urllib.parse import urlsplit
@@ -45,6 +45,15 @@ def status(url):
         return {"error": str(e)}
 
 
+def rssi(st):
+    """RSSI según /status: en SoftAP, cómo oye la cámara a cada cliente; en estación, al router."""
+    if "clientes_rssi" in st:
+        return f"clientes {st['clientes_rssi']} dBm"
+    if "rssi" in st:
+        return f"{st['rssi']} dBm"
+    return "?"
+
+
 def pct(xs, q):
     if not xs:
         return float("nan")
@@ -60,7 +69,8 @@ def main():
     ap.add_argument("--timeout", type=float, default=5.0)
     a = ap.parse_args()
 
-    print("status antes:", json.dumps(status(a.url)))
+    st0 = status(a.url)
+    print("status antes:", json.dumps(st0))
     t0 = time.monotonic()
     llegadas, tamanos, reconexiones = [], [], 0
     while time.monotonic() - t0 < a.seg:
@@ -84,11 +94,13 @@ def main():
     if dt:
         print(f"Intervalo: p50 {pct(dt, 50):.0f} ms, p95 {pct(dt, 95):.0f} ms, máx {max(dt):.0f} ms")
     if tamanos:
-        print(f"Tamaño medio: {statistics.mean(tamanos) / 1024:.1f} KB/cuadro "
+        print(f"Tamaño medio: {sum(tamanos) / len(tamanos) / 1024:.1f} KB/cuadro "
               f"({sum(tamanos) * 8 / dur / 1e6:.2f} Mbit/s)")
     print(f"Huecos > {a.hueco:.0f} s: {len(huecos)}  {[round(h) for h in huecos]}")
     print(f"Reconexiones: {reconexiones}")
-    print("status después:", json.dumps(status(a.url)))
+    st1 = status(a.url)
+    print("status después:", json.dumps(st1))
+    print(f"RSSI: antes {rssi(st0)}, después {rssi(st1)}")
 
 
 if __name__ == "__main__":
