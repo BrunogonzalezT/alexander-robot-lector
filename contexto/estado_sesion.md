@@ -5,7 +5,9 @@
 - La `mp1` arrancó en U-Boot otra vez (se usó `boot` por `/dev/ttyACM0`); `mp1` (Wi-Fi IZZI) no responde porque wlan0 está en `mascota-cam`: usar `ssh mp1c`.
 - **`measure_stream` 5 min: 4.97 fps, 0 huecos > 2 s, 0 reconexiones** → cumple.
 - La cámara se reinició sola y la `mp1` saltó a IZZI (prioridad en `wpa_supplicant`); se regresó con `wpa_cli select_network 1` (no persiste). Pendiente: dejar la `mp1` solo en `mascota-cam` (pedir confirmación).
-- Siguiente: `mascota_vivo` 4 min con guion (verificar que el detector ya marca celular en vivo).
+- **`mascota_vivo` 270 s con la cámara final** (`data/vivo_20261116_223127_stai.csv`): LEYENDO a los 92 s (thr 3.1); ciclo 2.00 fps, edad p95 276 ms, pose p95 55 ms, detector p95 621 ms, 0 reconexiones; detector ya marca celular/libro en la placa. **No sirve para evaluar estados:** Bruno no conocía el guion e hizo cosas libres (solo salió `celular` a los 256 s; presencia siempre 1.00).
+- **Código de las pantallas** recibido en `sentidos/` (`robot_lector.ino`, `cara`, `graficos`, `cuerpo`, `sensor`, `config.h`); sin revisar. **Esperar instrucciones de Bruno antes de editar nada.**
+- Bruno va a discutir con Claude chat cómo seguir. Pendientes: guion escrito para la prueba en vivo (que el script anuncie los pasos), dejar la `mp1` solo en `mascota-cam`.
 
 # Actualización (15 nov 2026) — cámara en configuración final
 - `camara_stream` en **SoftAP `mascota-cam`**, sleep off, TX 19.5 dBm, tope 5 fps. `mp1` asociada (RSSI −57 dBm). Transporte OK: `mascota_vivo` a 2.00 fps, 0 reconexiones.

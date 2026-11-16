@@ -267,3 +267,8 @@
 - **1493 cuadros en 300.2 s → 4.97 fps** (tope del firmware: 5). Intervalo p50 200 ms, p95 247 ms, máx 1588 ms. **Huecos > 2 s: 0**, reconexiones 0. 14.0 KB/cuadro (0.57 Mbit/s). RSSI de la `mp1` visto por la cámara −62 → −67 dBm. **Cumple el criterio** (≥ 5 fps al tope, sin huecos > 2 s).
 - Temperatura de la ESP32 40.6 → 52.8 °C en 5 min de stream: vigilar en corridas largas.
 - **Riesgo encontrado:** la cámara se reinició sola (uptime 39 s; causa no vista) y la `mp1` **saltó a IZZI-291E** (red 0 en `wpa_supplicant`, va antes que `mascota-cam`) y no regresó. Se volvió con `wpa_cli select_network 1` (no persiste). En el robot final la `mp1` debe conectarse solo a `mascota-cam` (quitar IZZI o darle prioridad menor): cambio de configuración pendiente de confirmar.
+
+**16 nov 2026: primera corrida de `mascota_vivo` con la cámara final (270 s, `data/vivo_20261116_223127_stai.csv`)**
+- Sale de CALIBRANDO a los **92 s** (d ~1.0–1.9, umbral 3.1). Ciclo **2.00 fps**, 536 cuadros nuevos de 540, **edad del cuadro p50 156 / p95 276 ms**, pose p50 28 / p95 55 ms (NPU), detector p50 361 / p95 621 ms (CPU, hilo aparte), 0 reconexiones. Cumple el criterio de transporte y latencia.
+- Detector en la placa funcionando tras el arreglo: celular hasta 0.27, libro hasta 0.58.
+- **No sirve para evaluar estados:** no se siguió un guion (Bruno hizo cosas libres). Solo hubo una detección (`celular` a los 256 s); la presencia marcó 1.00 todo el tiempo. Repetir con un guion que el propio script anuncie paso a paso.

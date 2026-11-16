@@ -115,6 +115,7 @@ ROBOT                                    CASA (Ethernet al router)
 
 - **Plan B de cámara (decisión el miércoles 4 de noviembre):** si la ESP32-CAM no transmite JPEG VGA estable a la MP257 #1, se usa la **webcam USB conectada a la MP257 #1**, colocada a la altura de la cabeza del robot. El robot queda como "cuerpo" (ojos, servo, bocina por MQTT). El código de visión ya funciona con la webcam, así que la demo no depende de la ESP32-CAM.
 - Por eso `camera.py` debe tener dos fuentes intercambiables con `--src`: V4L2 (webcam) y JPEG por red (ESP32-CAM).
+- **Estado (16 nov): el plan B no hizo falta.** La ESP32-CAM con OV5640 transmite MJPEG por HTTP en su propia red **SoftAP `mascota-cam`** (192.168.4.1); la MP257 #1 se conecta a ella por Wi-Fi y lee `http://192.168.4.1:81/stream`. Medido 5 min: 4.97 fps (tope 5), 0 huecos > 2 s.
 
 ## 6. Hardware (simplificado; confirmar con el equipo)
 
@@ -242,6 +243,13 @@ La cámara va sobre el servo: cuando la mascota gesticula, la imagen se mueve. L
 5. **V4** (1 h) y grabar una primera sesión propia.
 6. Si sobra tiempo: **V5**.
 
+### 7.11 Estado al 16 de noviembre
+- **V1–V8 hechos** (detalle en `decisiones_vision.md`). Falta **V9** (evaluación final con P05–P06).
+- **Cámara final funcionando de punta a punta en la placa:** imagen derecha, nitidez ~190–230 (meta ≥ 200), pose con 4–5/5 puntos de cara.
+- **Primera corrida con la cámara final (`mascota_vivo`, 270 s):** sale de CALIBRANDO a los 92 s (umbral 3.1); ciclo 2.00 fps, **edad del cuadro p95 276 ms** (RNF-03 < 500 ms ✔), pose p95 55 ms, detector p95 621 ms, 0 reconexiones. No sirvió para evaluar los estados porque no se siguió un guion.
+- **Bug corregido el 16 nov:** el detector nunca había funcionado en la placa (el OpenCV de la placa no trae `cv2.dnn` y el hilo moría en silencio). Ya detecta celular y libro en la placa.
+- **Pendiente:** prueba en vivo con guion; grabar una sesión de ajuste con la cámara del robot; P05–P06 y V9.
+
 ---
 
 ## 8. Requisitos funcionales (reducidos)
@@ -300,7 +308,8 @@ Prioridad MoSCoW: M = obligatorio, S = debería, C = deseable.
 ## 11. Riesgos principales
 1. **El libro no se detecta desde la altura del robot** (libro plano y escorzado). Mitigación: probar esta noche (V2); subir o inclinar la cámara, atril.
 2. **No hay detector COCO listo para la NPU.** Mitigación: ST Model Zoo o detector en CPU a ≤ 1 fps.
-3. **ESP32-CAM inestable** (brownout, calor, compatibilidad del OV5640). Mitigación: plan B con webcam el 4 de noviembre.
+3. **ESP32-CAM inestable** (brownout, calor, compatibilidad del OV5640). Mitigación: plan B con webcam. *16 nov:* stream estable 5 min; pero la cámara se reinició sola una vez (causa no vista) y la ESP32 sube de 41 a 53 °C en 5 min. Vigilar en corridas largas.
+8. **La MP257 #1 se cambia de red si la cámara se cae** (salta a la red de la casa y no regresa). Mitigación: dejarla configurada solo con `mascota-cam` (pendiente).
 4. **Pocos datos o de pocas personas:** los umbrales no generalizan. Mitigación: ≥ 3 personas y evaluación por persona.
 5. **El servo mueve la cámara:** falsas alarmas durante gestos. Mitigación: pausa de visión (7.5).
 6. **Contraluz o poca luz:** empeora pose y detección. Mitigación: indicar en el manual dónde colocar la mascota.
@@ -322,8 +331,14 @@ Prioridad MoSCoW: M = obligatorio, S = debería, C = deseable.
 | Protocolo | MQTT para estados y comandos; UDP/WebSocket para video |
 | Red | Router de viaje propio; MP257 por Ethernet |
 | Nube | No |
+| Cámara final (15 nov) | ESP32-CAM + OV5640 en **SoftAP `mascota-cam`**, MJPEG VGA, calidad 12, tope 5 fps; la visión toma 2 fps. Plan B (webcam) descartado |
+| Detector (16 nov) | YOLO COCO en **CPU** (ONNX) en un hilo aparte, alternando cuadro completo y zona de trabajo: p50 361 ms, p95 621 ms; la pose (NPU) nunca lo espera |
+| Orientación de la cámara (16 nov) | El giro de 180° venía del montaje físico; firmware con `vflip 0 / hmirror 1` y cámara reacomodada → imagen derecha |
+| Puntos negros del OV5640 (16 nov) | No se corrigen: una prueba A/B con controles mostró que no afectan a pose, rasgos ni detector |
 
 ## 13. Decisiones abiertas
+- Dejar la MP257 #1 conectada **solo** a `mascota-cam` (quitar la red de la casa): pierde el acceso por Wi-Fi de desarrollo; queda el cable.
+- Guion de la prueba en vivo de 4 min (pasos y tiempos) para validar los estados con la cámara final.
 - Altura e inclinación final de la cámara (depende de V2).
 - Modelo de detección exacto (depende de V1).
 - Ruedas sí o no; batería o cable USB para la demo.
