@@ -134,6 +134,17 @@ def hud(img, est, d, thr, phone, infer_ms):
     cv2.putText(img, txt, (10, 58), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (230, 230, 230), 1)
 
 
+def latido(pipe, est, feats, t) -> str:
+    """Línea de diagnóstico: presencia de la última ventana, cara del cuadro y progreso de calibración."""
+    pres = f"{est.presencia:.2f}" if est else "-"
+    linea = f"[{t:6.1f}s] latido: presencia {pres}, cara {feats.get('n_face_pts', 0)}/5"
+    if pipe is not None and pipe.baseline is None:
+        c = pipe.progreso_calib()
+        linea += (f" | calib {c['activo_s']:.0f}/{c['calib_s']:.0f} s, cuadros con cara {c['cuadros']}/{c['min_cuadros']},"
+                  f" ventanas válidas {c['ventanas']}/{c['min_ventanas']}")
+    return linea
+
+
 def main():
     a = parse_args()
     if not a.headless and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
@@ -175,6 +186,7 @@ def main():
     period, t0 = 1.0 / a.fps, ses.t0 or time.time()
     next_t, est, ultimo, d, thr = t0, None, None, 0.0, 0.0
     lat_pose, lat_det = [], []
+    t_latido = time.time()          # --headless solo imprime cambios de estado: latido cada 10 s
     edad, ts_vistos = [], set()   # edad = llegada del JPEG -> pose lista; ts_vistos: cuadros distintos
     try:
         while not (a.duration and time.time() - t0 > a.duration):
@@ -227,6 +239,10 @@ def main():
                     log.writerow([f"{nuevo.t:.1f}", nuevo.estado, nuevo.motivo, d, thr,
                                   f"{phone:.2f}", f"{r.get('book', 0):.2f}",
                                   f"{lat_pose[-1]:.0f}", f"{lat_det[-1]:.0f}" if lat_det else ""])
+
+            if time.time() - t_latido >= 10:
+                t_latido = time.time()
+                print(latido(ses.pipe, est, feats, ts - ses.t0))
 
             if not a.headless or streamer:
                 vis = frame
