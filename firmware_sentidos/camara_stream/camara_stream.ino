@@ -99,9 +99,16 @@ static bool iniciar_camara() {
   sensor_t *s = esp_camera_sensor_get();
   // PID: OV2640=0x26, OV3660=0x3660, OV5640=0x5640
   Serial.printf("Sensor PID=0x%04x\n", s->id.PID);
-  // Si la imagen sale de cabeza, cambiar estos dos.
-  s->set_vflip(s, 1);
-  s->set_hmirror(s, 0);
+  // Orientación por sensor (si la imagen sale de cabeza, cambiar aquí).
+  if (s->id.PID == OV5640_PID) {
+    // 15 nov: con vflip=1 el OV5640 salía girado 180° (lámpara del techo abajo) y la pose
+    // no veía a nadie -> CALIBRANDO eterno. Girar 180° = invertir los dos ejes.
+    s->set_vflip(s, 0);
+    s->set_hmirror(s, 1);
+  } else {
+    s->set_vflip(s, 1);   // OV2640/OV3660: como estaba
+    s->set_hmirror(s, 0);
+  }
   return true;
 }
 
