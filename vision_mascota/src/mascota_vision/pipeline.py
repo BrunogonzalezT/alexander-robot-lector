@@ -87,6 +87,12 @@ class AttentionPipeline:
             est = self.sm.update(t, w.present_frac, w.phone_frac, w.book_frac, d, self.baseline.thr, z)
         return est
 
+    def progreso_calib(self) -> dict:
+        """Lo que falta para salir de CALIBRANDO (las 3 condiciones de `_calibrate`)."""
+        return {"activo_s": self._activo, "calib_s": self.calib_s,
+                "cuadros": len(self._calib_frames), "min_cuadros": self.min_calib_frames,
+                "ventanas": len(self._calib_windows), "min_ventanas": self.min_calib_windows}
+
     def _calibrate(self, t, feats, w) -> Estado | None:
         if present_hit(feats, self.agg.params):
             self._calib_frames.append(WindowAggregator.frame_vector(feats))
