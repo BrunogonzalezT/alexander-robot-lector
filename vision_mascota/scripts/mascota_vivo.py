@@ -175,6 +175,7 @@ def main():
     period, t0 = 1.0 / a.fps, ses.t0 or time.time()
     next_t, est, ultimo, d, thr = t0, None, None, 0.0, 0.0
     lat_pose, lat_det = [], []
+    edad, ts_vistos = [], set()   # edad = llegada del JPEG -> pose lista; ts_vistos: cuadros distintos
     try:
         while not (a.duration and time.time() - t0 > a.duration):
             espera = next_t - time.time()
@@ -194,6 +195,8 @@ def main():
             t1 = time.time()
             people = pose.infer(frame)
             lat_pose.append((time.time() - t1) * 1000)
+            edad.append((time.time() - ts) * 1000)
+            ts_vistos.add(ts)
             feats, person = fx(people)
 
             dets, r = [], {"cell phone": 0.0, "book": 0.0}
@@ -249,7 +252,12 @@ def main():
             streamer.close()
         if not a.headless:
             cv2.destroyAllWindows()
-        for nombre, xs in (("pose", lat_pose), ("detector", lat_det)):
+        dur = time.time() - t0
+        if lat_pose and dur > 0:
+            # Si el stream se atasca, read() repite el último cuadro: "nuevos" < ciclos y la edad sube.
+            print(f"ciclo: {len(lat_pose) / dur:.2f} fps ({len(lat_pose)} ciclos, {len(ts_vistos)} cuadros nuevos, "
+                  f"{getattr(cam, 'reconnects', 0)} reconexiones)")
+        for nombre, xs in (("pose", lat_pose), ("detector", lat_det), ("edad del cuadro", edad)):
             if xs:
                 print(f"{nombre}: p50 {np.percentile(xs, 50):.0f} ms, p95 {np.percentile(xs, 95):.0f} ms ({len(xs)} cuadros)")
 
