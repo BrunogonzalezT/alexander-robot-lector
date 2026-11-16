@@ -79,3 +79,8 @@ Conceptos clave del proyecto, en pocas líneas. Claude agrega viñetas al cerrar
 - **Servidor HTTP de un solo hilo:** el httpd de ESP-IDF atiende las peticiones de un servidor en serie; un handler de stream que nunca regresa bloquea a cualquier otro cliente de ese puerto. Por eso `/status` vive en otro servidor (puerto 80).
 - **Ajustes del radio después de levantar la red:** `setSleep`/`setTxPower` antes de `softAP()` o `begin()` pueden perderse porque el driver se reinicializa; se aplican después.
 - **"Funciona" ≠ "sirve":** el stream iba a 2 fps sin cortes, pero la imagen estaba girada 180° y la pose no veía a nadie. Antes de culpar al algoritmo, mira una foto real y mide nitidez (varianza del Laplaciano).
+
+## 16 nov 2026 — verificación de la orientación de la cámara
+- **Girar 180° ≠ voltear:** un giro de 180° invierte los dos ejes; el texto queda de cabeza *y* se lee de derecha a izquierda. Si al girar la foto 180° el texto se lee bien, no hay espejo extra. Un solo volteo vertical deja el texto de cabeza pero en orden normal.
+- **Verifica que el cambio realmente corre:** si la imagen no cambia después de "corregir" el firmware, primero confirma que lo grabado es lo nuevo (versión o volteos en `/status`) antes de cambiar la lógica.
+- **La pose puede detectar a una persona de cabeza** (aquí 5/5 puntos de la cara), pero los rasgos geométricos (pitch, caída de la nariz) salen invertidos; que detecte no significa que la imagen esté bien.
