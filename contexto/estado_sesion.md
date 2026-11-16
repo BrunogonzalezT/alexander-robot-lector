@@ -1,3 +1,19 @@
+# Actualización (15 nov 2026) — cámara en configuración final
+- `camara_stream` en **SoftAP `mascota-cam`**, sleep off, TX 19.5 dBm, tope 5 fps. `mp1` asociada (RSSI −57 dBm). Transporte OK: `mascota_vivo` a 2.00 fps, 0 reconexiones.
+- **CALIBRANDO eterno = imagen del OV5640 girada 180°** (la pose no ve persona). Firmware corregido por PID (OV5640 vflip 0 / hmirror 1), compilado, **falta grabar** (RST varias veces) y verificar espejo con una hoja con letras.
+- Imagen borrosa y con niebla morada (nitidez ~48, meta ≥ 200): limpiar lente/quitar película e inclinar la cámara hacia abajo. Si sigue borrosa, ¿OV5640 autofocus?
+- `mascota_vivo` imprime latido cada 10 s y resumen de fps/edad del cuadro; `measure_stream` sin `statistics`. Ya copiados a la `mp1`.
+- Siguiente: grabar → `/capture` (nitidez, pose 5/5) → `measure_stream` 5 min → `mascota_vivo` 4 min con guion. Criterio: stream ≥ 5 fps sin huecos > 2 s; ciclo 2 fps con edad p95 < 500 ms.
+
+# Actualización (14 nov 2026, noche) — ESP32-CAM + mp1
+- ESP32-CAM con **OV5640** funcionando (antes: "camera not supported" = flex mal asentado). `camara_stream` en modo **estación IZZI-291E** (solo para desarrollo; el robot final vuelve a SoftAP `mascota-cam`).
+- Base MB: el auto-reset NO funciona; para grabar por USB hay que presionar RST de la ESP32-CAM varias veces. Plan: usar OTA (falta `sudo ufw allow from 192.168.0.0/24 to any port 40000 proto tcp` y señal mejor).
+- Antena: puesta una de GPS (1.5 GHz, no es de Wi-Fi). Cámara RSSI −82 dBm. Conseguir antena de 2.4 GHz IPEX.
+- Cable laptop↔mp1 OK (0.4 ms, `ssh mp1c`). mp1 en IZZI por wlan0 (192.168.0.25, −66 dBm), cámara 192.168.0.24.
+- Stream medido **desde la mp1**: 8.83 fps, p50 100 ms, p95 148 ms, 1 hueco de 2.6 s en 25 s. Desde la laptop solo 0.41 fps (pendiente revisar).
+- `measure_stream.py` falla en la placa: no existe el módulo `statistics`.
+- Sin grabar aún: escaneo de redes al fallar la conexión (`camara_stream.ino`). `firmware_sentidos/blink_led/` y `diagnostico_cam/` creados.
+
 # Dónde nos quedamos (12 nov 2026, tarde)
 ## Hecho
 - P03 y P04 grabados y revisados (no hay que regrabar).
