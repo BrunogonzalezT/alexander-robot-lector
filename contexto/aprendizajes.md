@@ -74,3 +74,8 @@ Conceptos clave del proyecto, en pocas líneas. Claude agrega viñetas al cerrar
 - **Foto antes y después:** se guarda la salida de los scripts de evaluación antes de limpiar y se compara con `diff` al final. Si cambia un número, la "limpieza" cambió el comportamiento.
 - **"Sin uso" no es lo mismo que "muerto":** las herramientas (`ruff`, `vulture`) marcan funciones que llama una librería (`do_GET`, callbacks de MQTT) o que solo corren en la placa. Cada hallazgo se revisa a mano.
 - **Reportar primero, borrar después:** de 6 candidatos se quitaron 4; los otros 2 eran código duplicado y datos sin leer, que no estorban y sí tenían riesgo.
+
+## 15 nov 2026 — ESP32-CAM en configuración final
+- **Servidor HTTP de un solo hilo:** el httpd de ESP-IDF atiende las peticiones de un servidor en serie; un handler de stream que nunca regresa bloquea a cualquier otro cliente de ese puerto. Por eso `/status` vive en otro servidor (puerto 80).
+- **Ajustes del radio después de levantar la red:** `setSleep`/`setTxPower` antes de `softAP()` o `begin()` pueden perderse porque el driver se reinicializa; se aplican después.
+- **"Funciona" ≠ "sirve":** el stream iba a 2 fps sin cortes, pero la imagen estaba girada 180° y la pose no veía a nadie. Antes de culpar al algoritmo, mira una foto real y mide nitidez (varianza del Laplaciano).
