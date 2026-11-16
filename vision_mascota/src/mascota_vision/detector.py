@@ -20,6 +20,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .pose.base import nms
+
 # Índices COCO-80 (verificados con los metadatos del modelo de ST, 1 nov 2026)
 COCO_PERSON, COCO_PHONE, COCO_BOOK = 0, 67, 73
 CLASES_INTERES = {COCO_BOOK: "libro", COCO_PHONE: "celular"}
@@ -68,9 +70,11 @@ def decode(raw: np.ndarray, conf: float, iou: float, clases=None, size: int | No
         return np.zeros((0, 4)), np.zeros(0), np.zeros(0, int)
     b, sc, cls = boxes_cxcywh[keep], sc[keep], cls[keep]
     xywh = np.column_stack([b[:, 0] - b[:, 2] / 2, b[:, 1] - b[:, 3] / 2, b[:, 2], b[:, 3]])
-    idx = cv2.dnn.NMSBoxesBatched(xywh.tolist(), sc.tolist(), cls.tolist(), conf, iou)
-    idx = np.array(idx, int).reshape(-1)
     xyxy = np.column_stack([xywh[:, 0], xywh[:, 1], xywh[:, 0] + xywh[:, 2], xywh[:, 1] + xywh[:, 3]])
+    # NMS por clase con numpy: el OpenCV de la placa no trae cv2.dnn (16 nov 2026).
+    # Truco "batched": desplazar cada clase lejos de las demás para que nunca se traslapen.
+    desp = (cls * (float(np.abs(xyxy).max()) + 1.0))[:, None]
+    idx = np.array(nms(xyxy + desp, sc, iou), int)
     return xyxy[idx], sc[idx], cls[idx]
 
 

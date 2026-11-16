@@ -1,3 +1,10 @@
+# Actualización (16 nov 2026) — cámara verificada
+- Cámara **derecha y sin espejo** tras reacomodarla físicamente (firmware `vflip 0 / hmirror 1` se queda). Nitidez 232 en `/capture` (~190 sin los puntos), brillo ~110, pose 4/5 cara (score 0.87).
+- **Puntos negros** (columnas fijas x ≈ 205/238, cada 16 filas): **no afectan** — `scripts/test_puntos.py` muestra el mismo cambio que un control invisible (brillo+1). No se quitan.
+- **Bug corregido:** el detector nunca funcionaba en la placa (`cv2.dnn` no existe) y el hilo moría en silencio. NMS ahora en numpy; ya copiado a la `mp1`. Columna celular del CSV corregida.
+- La `mp1` arrancó en U-Boot otra vez (se usó `boot` por `/dev/ttyACM0`); `mp1` (Wi-Fi IZZI) no responde porque wlan0 está en `mascota-cam`: usar `ssh mp1c`.
+- Siguiente: `measure_stream` 5 min (sin nadie en `/stream`) → `mascota_vivo` 4 min con guion (verificar que el detector ya marca celular en vivo).
+
 # Actualización (15 nov 2026) — cámara en configuración final
 - `camara_stream` en **SoftAP `mascota-cam`**, sleep off, TX 19.5 dBm, tope 5 fps. `mp1` asociada (RSSI −57 dBm). Transporte OK: `mascota_vivo` a 2.00 fps, 0 reconexiones.
 - **CALIBRANDO eterno = imagen del OV5640 girada 180°** (la pose no ve persona). Firmware corregido por PID (OV5640 vflip 0 / hmirror 1), compilado, **falta grabar** (RST varias veces) y verificar espejo con una hoja con letras.
