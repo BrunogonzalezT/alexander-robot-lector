@@ -36,7 +36,7 @@
 // ---- Ajustes ----
 #define FRAME_SIZE   FRAMESIZE_VGA   // 640x480, lo que espera la visión
 #define JPEG_QUALITY 12              // 0-63, menor = mejor calidad y más bytes
-#define FPS_MAX      10              // tope del stream; la visión usa 2 fps y toma el más reciente
+#define FPS_MAX       5              // tope del stream; la visión usa 2 fps y toma el más reciente
 
 // ---- Pines ESP32-CAM AI-Thinker ----
 #define PWDN_GPIO_NUM  32
@@ -153,6 +153,14 @@ static esp_err_t h_capture(httpd_req_t *req) {
   return res;
 }
 
+// Se llama DESPUÉS de levantar el AP o conectarse: antes, el driver puede ignorarlo.
+// Sin ahorro de energía (menos latencia y cortes) y potencia máxima (antena de PCB dentro de la carcasa).
+static void radio_al_maximo() {
+  WiFi.setSleep(false);
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);
+  Serial.printf("Wi-Fi: sleep off, TX %.1f dBm\n", WiFi.getTxPower() / 4.0f);
+}
+
 static IPAddress ip_actual() { return MODO_AP ? WiFi.softAPIP() : WiFi.localIP(); }
 
 static esp_err_t h_status(httpd_req_t *req) {
@@ -219,13 +227,13 @@ void setup() {
     Serial.printf("AP: cliente desconectado (%d en total)\n", WiFi.softAPgetStationNum());
   }, ARDUINO_EVENT_WIFI_AP_STADISCONNECTED);
   WiFi.mode(WIFI_AP);
-  WiFi.setSleep(false);
   WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
   if (!WiFi.softAP(AP_SSID, AP_PASS, AP_CANAL, 0, AP_MAX_CLIENTES)) {   // WPA2 si AP_PASS >= 8 caracteres
     Serial.println("ERROR softAP, reinicio");
     delay(3000);
     ESP.restart();
   }
+  radio_al_maximo();
   Serial.printf("AP %s en canal %d, IP: %s\n", AP_SSID, AP_CANAL, WiFi.softAPIP().toString().c_str());
 #else
   // Imprime la causa de cada desconexión (15/204 = contraseña, 201 = red no encontrada).
@@ -233,15 +241,24 @@ void setup() {
     Serial.printf("\nWi-Fi desconectado, motivo %d\n", info.wifi_sta_disconnected.reason);
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);   // sin ahorro de energía: menos latencia y menos cortes del stream
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   Serial.printf("Conectando a %s", WIFI_SSID);
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED) {
     delay(500);
     Serial.print(".");
-    if (millis() - t0 > 20000) { Serial.println(" sin Wi-Fi, reinicio"); ESP.restart(); }
+    if (millis() - t0 > 20000) {
+      // Antes de reiniciar, lista lo que se ve: distingue "antena/radio" de "red mal escrita".
+      WiFi.disconnect();
+      int n = WiFi.scanNetworks();
+      Serial.printf(" sin Wi-Fi. Redes visibles: %d\n", n);
+      for (int i = 0; i < n && i < 10; i++)
+        Serial.printf("  canal %2d  %4d dBm  '%s'\n", WiFi.channel(i), WiFi.RSSI(i), WiFi.SSID(i).c_str());
+      Serial.println("Reinicio");
+      ESP.restart();
+    }
   }
+  radio_al_maximo();
   Serial.printf("\nIP: %s  RSSI %d dBm\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
 #endif
   // OTA: se reprograma por Wi-Fi (en el robot no hay USB). ArduinoOTA también levanta
