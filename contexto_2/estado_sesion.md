@@ -1,3 +1,20 @@
+# Actualización (16 nov 2026, noche) — cuerpo por MQTT, guion y broker en la mp1
+- **Arquitectura nueva** (anotada en contexto §5, §6, §7.6, §12): el ESP32 cuerpo (`sentidos/robot_lector`) usa **2 OLED SH1106** (sin ojos WS2812, servo ni bocina), **calcula la energía él mismo** y el **broker Mosquitto va en la mp1**. La red de todo es la SoftAP `mascota-cam`.
+- **Cuerpo con Wi-Fi/MQTT:** `sentidos/sensor.cpp`, `config.h`, `secrets.h` vienen de Claude chat (`sentidos/mqtt_nuevo/`, sin tocar); originales en `sentidos/respaldo_8nov/`. Correcciones: (1) el botón decide `inicio`/`fin` según si llegan estados (antes, una variable local que se desincronizaba); (2) sin mensajes por 6 s cuenta como leyendo (antes conservaba un `NO_LEYENDO` y la energía seguía bajando tras `fin`); (3) `setConnectionTimeout(1000)`; (4) `#ifndef FUENTE_SENSOR`.
+- **Compila** (esp32:esp32:esp32, PubSubClient 2.8, ArduinoJson 7.4.2, U8g2 2.36.19) en modo visión (964 KB, 73 %) y botón (318 KB, 24 %), **pero con un `estados.h/.cpp` de relleno**: el real no está en el repo ni en la papelera.
+- **Para compilar/grabar de verdad:** el `.ino` está en `sentidos/robot_lector/` y los `.cpp/.h` en `sentidos/`; Arduino solo compila lo que está en la carpeta del sketch → mover todo (con `estados.*` y `secrets.h`) a `sentidos/robot_lector/`. En `secrets.h`, `MQTT_HOST` sigue en `"192.168.4.X"`.
+- **`mascota_vivo.py --guion`** (`src/mascota_vision/guion.py`, 4 pruebas nuevas, 115 pasan): anuncia los 8 pasos (380 s) con aviso 5 s antes, columna `paso` en el CSV, termina sola e imprime/guarda la tabla por paso (`*_guion.txt`): estados publicados, 1.ª transición y segundos hasta el estado esperado. Probado en la PC con un stream falso; **falta copiarlo a la mp1**.
+- **mp1 (aprobado por Bruno y hecho):**
+  - Mosquitto 2.0.22 + `mosquitto-clients` + `python3-paho-mqtt` 2.0.0 instalados (feed ST `scarthgap/untested`, por IZZI con rutas temporales `0.0.0.0/1` y `128.0.0.0/1` vía wlan0, ya quitadas: la ruta estática del cable `default via 192.168.1.254` ganaba).
+  - `/etc/mosquitto/conf.d/mascota.conf` = `board/mosquitto_mascota.conf`; `include_dir` agregado a `mosquitto.conf` (original en `mosquitto.conf.orig`). Escucha en `0.0.0.0:1883`; pub/sub probado por localhost y por .200.
+  - `/etc/systemd/system/mosquitto.service`: copia de la unidad con `After=network.target` (sin `network-online`): `systemd-networkd-wait-online` falla a los 2 min por `usb0` sin cable y retrasaba al broker. Se deshace con `rm` + `daemon-reload`.
+  - Wi-Fi: IZZI con `disabled=1` en `wpa_supplicant-wlan0.conf` (respaldo `.bak_20261116`); queda solo `mascota-cam`. Para volver a IZZI: borrar esa línea y `wpa_cli -i wlan0 reconfigure`.
+  - IP fija: `/etc/systemd/network/50-wlan0-mascota.network` (Match SSID=mascota-cam, DHCP + `Address=192.168.4.200/24`). wlan0 tiene .200 y .2. Cámara responde en `/status` (55 °C sin stream).
+  - Código de visión copiado a la mp1 (`--guion` y paho verificados). **No se probó un reinicio.**
+- **Sketch del cuerpo** movido a `sentidos/robot_lector/` con `MQTT_HOST "192.168.4.200"`. **Falta `estados.h/.cpp`** (los consigue Bruno), luego compilar y grabar.
+- **Siguiente:** correr `mascota_vivo --guion --mqtt localhost` en la mp1 (Bruno) y revisar la tabla; con `estados.*`, grabar el cuerpo y probar el botón con `--esperar-inicio`.
+- **Latencia (sin cambiar nada):** la visión llega a DUDA `mirando_fuera` a ~20–22 s, ausente ~10–14 s; el cuerpo suma 5 s de gracia. Propuesta: que `estados.cpp` use el estado completo (DUDA de la visión = DUDA del cuerpo, sin quitar energía; NO_LEYENDO = pierde energía sin gracia; sin sesión = energía en pausa).
+
 # Actualización (16 nov 2026) — cámara verificada
 - Cámara **derecha y sin espejo** tras reacomodarla físicamente (firmware `vflip 0 / hmirror 1` se queda). Nitidez 232 en `/capture` (~190 sin los puntos), brillo ~110, pose 4/5 cara (score 0.87).
 - **Puntos negros** (columnas fijas x ≈ 205/238, cada 16 filas): **no afectan** — `scripts/test_puntos.py` muestra el mismo cambio que un control invisible (brillo+1). No se quitan.
