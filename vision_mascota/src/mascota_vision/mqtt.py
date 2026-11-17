@@ -3,7 +3,7 @@
   mascota/vision/estado    visión -> mascota   un JSON por ventana (cada 2 s) y en cada cambio
   mascota/vision/control   mascota -> visión   {"cmd": "inicio" | "fin" | "pausa" | "reanuda"}
 
-La visión solo informa; la energía y las reacciones las decide la MP257 #2.
+La visión solo informa; la energía y las reacciones las decide el ESP32 cuerpo (antes, MP257 #2).
 Privacidad: el mensaje solo lleva números y textos del contrato, nunca imágenes.
 
 `Sesion` es la lógica (sin red, se prueba sola); `Publicador` es el cliente paho.

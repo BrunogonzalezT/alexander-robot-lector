@@ -8,6 +8,8 @@ PC:     python scripts/mascota_vivo.py --src 0
         python scripts/mascota_vivo.py --src 0 --calib 30        # calibración corta para probar
 Placa:  python3 scripts/mascota_vivo.py --backend stai --model auto --src /dev/video7 --headless --stream 8080
 Red:    --src http://192.168.4.1:81/stream
+Guion:  ... --guion        anuncia los pasos de la prueba en vivo (380 s), guarda el paso en
+                           el CSV y al final imprime la tabla por paso (mascota_vision/guion.py)
 
 Privacidad (RNF-06): el CSV (--log) solo lleva números y estados, nunca imágenes.
 """
@@ -32,6 +34,7 @@ from mascota_vision.camera import LatestFrameCamera  # noqa: E402
 from mascota_vision.detector import create_detector, dibujar, resumen, zona_trabajo  # noqa: E402
 from mascota_vision.draw import draw_person  # noqa: E402
 from mascota_vision.features import FeatureExtractor  # noqa: E402
+from mascota_vision import guion as G  # noqa: E402
 from mascota_vision.mqtt import Publicador, Sesion  # noqa: E402
 from mascota_vision.pipeline import AttentionPipeline  # noqa: E402
 from mascota_vision.window import WindowParams, hits_from_dets  # noqa: E402
@@ -126,7 +129,14 @@ def parse_args():
                     help="publica en mascota/vision/estado y obedece mascota/vision/control")
     ap.add_argument("--esperar-inicio", action="store_true",
                     help="con --mqtt: no evalúa hasta recibir {\"cmd\": \"inicio\"}")
-    return ap.parse_args()
+    ap.add_argument("--guion", action="store_true",
+                    help=f"prueba en vivo guiada ({G.total():.0f} s): anuncia pasos, implica --log y termina sola")
+    a = ap.parse_args()
+    if a.guion:
+        a.log = True
+        if a.calib > G.PASOS[0].segundos:
+            ap.error(f"--calib {a.calib:.0f} no cabe en el paso de calibración ({G.PASOS[0].segundos:.0f} s)")
+    return a
 
 
 def hud(img, est, d, thr, phone, infer_ms):
@@ -150,6 +160,12 @@ def latido(pipe, est, feats, t) -> str:
         linea += (f" | calib {c['activo_s']:.0f}/{c['calib_s']:.0f} s, cuadros con cara {c['cuadros']}/{c['min_cuadros']},"
                   f" ventanas válidas {c['ventanas']}/{c['min_ventanas']}")
     return linea
+
+
+def paso_csv(t: float) -> str:
+    """Paso del guion en el segundo t de la sesión, p. ej. '3_mirar_lado' ('' fuera del guion)."""
+    i = G.paso_en(t)
+    return "" if i is None else f"{i + 1}_{G.PASOS[i].corto}"
 
 
 def main():
@@ -183,12 +199,17 @@ def main():
     log = None
     if a.log:
         (ROOT / "data").mkdir(exist_ok=True)
-        p = ROOT / "data" / f"vivo_{datetime.now():%Y%m%d_%H%M%S}_{pose.name}.csv"
-        fh = open(p, "w", newline="")
+        ruta_log = ROOT / "data" / f"vivo_{datetime.now():%Y%m%d_%H%M%S}_{pose.name}.csv"
+        fh = open(ruta_log, "w", newline="")
         log = csv.writer(fh)
-        log.writerow(["t", "estado", "motivo", "d", "thr", "celular", "libro", "pose_ms", "det_ms"])
-        print(f"[log] {p}")
+        log.writerow(["t", "estado", "motivo", "d", "thr", "celular", "libro", "pose_ms", "det_ms", "paso"])
+        print(f"[log] {ruta_log}")
 
+    anuncia = G.Anunciador() if a.guion else None
+    registros = []                  # (t, estado, motivo) de cada mensaje publicado, para la tabla del guion
+    if a.guion:
+        print("GUION: " + " / ".join(f"{p.corto} {p.segundos:.0f} s" for p in G.PASOS)
+              + (" (empieza al recibir 'inicio')" if not ses.activa else ""))
     print(f"Calibrando {a.calib:.0f} s: haz la tarea normal. q o Ctrl+C para salir.")
     period, t0 = 1.0 / a.fps, ses.t0 or time.time()
     next_t, est, ultimo, d, thr = t0, None, None, 0.0, 0.0
@@ -197,6 +218,10 @@ def main():
     edad, ts_vistos = [], set()   # edad = llegada del JPEG -> pose lista; ts_vistos: cuadros distintos
     try:
         while not (a.duration and time.time() - t0 > a.duration):
+            if anuncia and ses.activa:
+                anuncia(time.time() - ses.t0)
+                if time.time() - ses.t0 > G.total() + 1:
+                    break
             espera = next_t - time.time()
             if espera > 0:
                 if not a.headless:
@@ -233,11 +258,15 @@ def main():
                         print(f"[mqtt] control: {cmd}" + (f" (sesión {ses.sesion})" if cmd == "inicio" else ""))
                         if cmd == "inicio":
                             est, ultimo = None, None
+                            if anuncia:
+                                anuncia.reiniciar()
+                                registros.clear()
             nuevo = ses.push(ts - ses.t0, feats, ph_hit, bk_hit)
             if nuevo is not None and pub:
                 pub.publicar(nuevo, ses.sesion)
             if nuevo is not None:
                 est, d, thr = nuevo, nuevo.d, nuevo.thr
+                registros.append((nuevo.t, nuevo.estado, nuevo.motivo))
                 if nuevo.clave != ultimo:
                     marca = "  <- detección" if nuevo.estado in DETECCION else ""
                     print(f"[{nuevo.t:6.1f}s] {nuevo.estado:12s} {nuevo.motivo or '':14s} d={d:.1f} thr={thr:.1f}{marca}")
@@ -245,7 +274,8 @@ def main():
                 if log:
                     log.writerow([f"{nuevo.t:.1f}", nuevo.estado, nuevo.motivo, d, thr,
                                   f"{phone:.2f}", f"{r.get('libro', 0):.2f}",
-                                  f"{lat_pose[-1]:.0f}", f"{lat_det[-1]:.0f}" if lat_det else ""])
+                                  f"{lat_pose[-1]:.0f}", f"{lat_det[-1]:.0f}" if lat_det else "",
+                                  paso_csv(nuevo.t) if a.guion else ""])
 
             if time.time() - t_latido >= 10:
                 t_latido = time.time()
@@ -275,6 +305,14 @@ def main():
             streamer.close()
         if not a.headless:
             cv2.destroyAllWindows()
+        if a.guion and registros:
+            txt = G.tabla(G.resumen(registros))
+            print("\nRESUMEN DEL GUION (segundos desde el inicio de cada paso)\n" + txt)
+            if log:
+                fh.close()
+                ruta_txt = ruta_log.with_name(ruta_log.stem + "_guion.txt")
+                ruta_txt.write_text(txt + "\n", encoding="utf-8")
+                print(f"[log] {ruta_txt}")
         dur = time.time() - t0
         if lat_pose and dur > 0:
             # Si el stream se atasca, read() repite el último cuadro: "nuevos" < ciclos y la edad sube.
