@@ -88,3 +88,8 @@ Conceptos clave del proyecto, en pocas líneas. Claude agrega viñetas al cerrar
 - **Prueba A/B con control:** para saber si un defecto importa, compara "con defecto" contra "sin defecto" *y* contra un cambio que sabes que no importa (subir 1 nivel de brillo). Si el defecto cambia lo mismo que el control, el cambio es ruido del modelo, no culpa del defecto.
 - **Una métrica también puede engañar:** los puntos negros son bordes falsos y suben la varianza del Laplaciano (~20 %); la "nitidez" medía en parte el defecto.
 - **Los hilos que mueren en silencio son peligrosos:** una excepción dentro de un `Thread` no detiene el programa; el sistema siguió "funcionando" sin detector. Siempre `try` + mensaje en el ciclo del hilo.
+
+## 16 nov 2026 (noche) — cuerpo por MQTT y guion en vivo
+- **El estado se deduce de lo que llega, no de una variable local:** un botón que "recuerda" si la sesión está activa se desincroniza en cuanto el otro lado se reinicia; preguntar "¿me están llegando estados?" siempre dice la verdad.
+- **Las tolerancias se suman en serie:** si la visión ya espera ~10 s antes de DUDA y el cuerpo agrega 5 s de gracia, el niño ve la reacción a los ~25 s. Cada capa debe saber qué tolerancia ya aplicó la anterior.
+- **Un `bool` pierde información:** "leyendo sí/no" no puede decir "no sé" (DUDA) ni "no hay sesión"; por eso hay que mandar el estado completo hasta la capa que decide la reacción.

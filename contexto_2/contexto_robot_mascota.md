@@ -101,17 +101,21 @@ Desarrollar una mascota robótica de escritorio que determine, con visión compu
 ## 5. Arquitectura
 
 ```
-ROBOT                                    CASA (Ethernet al router)
-┌──────────────────────────┐  JPEG VGA   ┌────────────────────────────────────┐
-│ ESP32-CAM + OV5640        │ ──────────► │ MP257 #1: visión en la NPU          │
-│  (o webcam USB, plan B)   │             │  pose + detector → estado lectura   │
-│                           │             │        │ MQTT mascota/vision/estado │
-│ ESP32 "cuerpo":           │  comandos   │ MP257 #2: Mosquitto, energía de la  │
-│  ojos WS2812, servo MG90S │ ◄────────── │  mascota, reacciones, estadísticas, │
-│  MAX98357A + bocina       │   (MQTT)    │  página web local                   │
-│  botón inicio/fin sesión  │             └────────────────────────────────────┘
-└──────────────────────────┘                 Router de viaje propio (sin internet)
+                       Wi-Fi SoftAP "mascota-cam" (la crea la ESP32-CAM, 192.168.4.1, sin internet)
+ROBOT                                         CASA
+┌───────────────────────────────┐ MJPEG VGA  ┌──────────────────────────────────────┐
+│ ESP32-CAM + OV5640 (SoftAP)    │ ─────────► │ MP257 #1                              │
+│                                │  HTTP :81  │  visión (pose NPU + detector CPU)     │
+│ ESP32 "cuerpo" (cliente Wi-Fi):│            │   → estado de lectura                 │
+│  2 OLED SH1106 (cara + energía)│ ◄───────── │  Mosquitto :1883 (broker)             │
+│  energía, estrellas y ánimo    │  estado    │                                       │
+│  botón inicio/fin de sesión    │ ─────────► │  mascota/vision/estado  (visión→cuerpo)│
+│                                │  control   │  mascota/vision/control (cuerpo→visión)│
+└───────────────────────────────┘            └──────────────────────────────────────┘
+                                              MP257 #2: estadísticas y página web (pendiente)
 ```
+
+- **Cambio del 16 nov:** el cuerpo ya no lleva ojos WS2812, servo ni bocina: expresa el ánimo con **2 pantallas OLED SH1106** (cara kawaii + corazones de energía y estrellas) y **calcula la energía él mismo** (`sentidos/robot_lector`, `estados.cpp`). El **broker Mosquitto va en la MP257 #1**, en la misma red `mascota-cam`; la MP257 #2 ya no está en el camino crítico de la demo.
 
 - **Plan B de cámara (decisión el miércoles 4 de noviembre):** si la ESP32-CAM no transmite JPEG VGA estable a la MP257 #1, se usa la **webcam USB conectada a la MP257 #1**, colocada a la altura de la cabeza del robot. El robot queda como "cuerpo" (ojos, servo, bocina por MQTT). El código de visión ya funciona con la webcam, así que la demo no depende de la ESP32-CAM.
 - Por eso `camera.py` debe tener dos fuentes intercambiables con `--src`: V4L2 (webcam) y JPEG por red (ESP32-CAM).
@@ -122,13 +126,13 @@ ROBOT                                    CASA (Ethernet al router)
 | Bloque | Componente | Nota |
 |---|---|---|
 | Cámara | ESP32-CAM + OV5640 (~100° horizontal, enfoque fijo, filtro IR) | Plan B: webcam USB |
-| Cuerpo | ESP32 clásico | Ojos, servo, audio, botón |
-| Expresión | Ojos WS2812 + servo MG90S (cabeza) + MAX98357A y bocina | Sin pantalla |
-| Entrada | Botón de inicio/fin de sesión | Sustituye a la voz (RNF-08) |
+| Cuerpo | ESP32 clásico (Wi-Fi a `mascota-cam`, MQTT) | Pantallas, energía, botón |
+| Expresión | **2 OLED SH1106 128×64**: cara (I2C por hardware, 21/22) y energía/estrellas/mensaje (I2C por software, 4/5) | Cambio del 16 nov: sin ojos WS2812, sin servo y sin bocina |
+| Entrada | Botón de inicio/fin de sesión (GPIO2, a GND) | Sustituye a la voz (RNF-08); publica `inicio`/`fin` en `mascota/vision/control` |
 | Energía | Propuesta: **alimentación USB por cable para la demo** | Si se usa la LiPo 2S: BMS con balanceo obligatorio, fusible y corte por software a 3.3 V/celda |
-| Casa | 2 × STM32MP257F-DK + router de viaje | |
+| Casa | 2 × STM32MP257F-DK | La #1 hace visión **y** es el broker MQTT; la red es la SoftAP de la cámara (sin router de viaje) |
 
-Propuesta del 1 de noviembre (por confirmar con el equipo): **sin ruedas**. Así desaparecen motores, puente H, sensores de borde y el requisito de bordes. La mascota se expresa con ojos, servo y sonido.
+Propuesta del 1 de noviembre (por confirmar con el equipo): **sin ruedas**. Así desaparecen motores, puente H, sensores de borde y el requisito de bordes. Desde el 16 nov la mascota se expresa con las 2 pantallas OLED. Sin servo, la pausa por gestos (7.5) ya no hace falta en la demo (los comandos `pausa`/`reanuda` se quedan en el contrato).
 
 ---
 
@@ -193,7 +197,7 @@ La cámara va sobre el servo: cuando la mascota gesticula, la imagen se mueve. L
 
 - `estado` ∈ {`CALIBRANDO`, `LEYENDO`, `DUDA`, `NO_LEYENDO`}; `motivo` ∈ {`ausente`, `celular`, `mirando_fuera`, `sin_libro`, `null`}.
 - Tópico de control `mascota/vision/control`: `{"cmd": "inicio" | "fin" | "pausa" | "reanuda"}`.
-- La visión **no** decide la energía ni las reacciones; eso es de la MP257 #2. Así cada parte se prueba por separado.
+- La visión **no** decide la energía ni las reacciones; eso es del **ESP32 cuerpo** (desde el 16 nov; antes, MP257 #2). Así cada parte se prueba por separado.
 
 ### 7.7 Experimento 02: datos de lectura
 - Posición: diagonal ~45°, 50 cm, cámara a la altura de la cabeza del robot (~10–14 cm sobre la mesa). Repetir una sesión corta a ~20 cm de altura para comparar la detección del libro.
@@ -309,7 +313,7 @@ Prioridad MoSCoW: M = obligatorio, S = debería, C = deseable.
 1. **El libro no se detecta desde la altura del robot** (libro plano y escorzado). Mitigación: probar esta noche (V2); subir o inclinar la cámara, atril.
 2. **No hay detector COCO listo para la NPU.** Mitigación: ST Model Zoo o detector en CPU a ≤ 1 fps.
 3. **ESP32-CAM inestable** (brownout, calor, compatibilidad del OV5640). Mitigación: plan B con webcam. *16 nov:* stream estable 5 min; pero la cámara se reinició sola una vez (causa no vista) y la ESP32 sube de 41 a 53 °C en 5 min. Vigilar en corridas largas.
-8. **La MP257 #1 se cambia de red si la cámara se cae** (salta a la red de la casa y no regresa). Mitigación: dejarla configurada solo con `mascota-cam` (pendiente).
+8. **La MP257 #1 se cambia de red si la cámara se cae** (salta a la red de la casa y no regresa). Mitigación: **hecha el 16 nov**, IZZI deshabilitada; la mp1 queda solo en `mascota-cam` con IP fija 192.168.4.200.
 4. **Pocos datos o de pocas personas:** los umbrales no generalizan. Mitigación: ≥ 3 personas y evaluación por persona.
 5. **El servo mueve la cámara:** falsas alarmas durante gestos. Mitigación: pausa de visión (7.5).
 6. **Contraluz o poca luz:** empeora pose y detección. Mitigación: indicar en el manual dónde colocar la mascota.
@@ -329,15 +333,18 @@ Prioridad MoSCoW: M = obligatorio, S = debería, C = deseable.
 | Visión | YOLOv8n-pose en la NPU + línea base personal con Mahalanobis. Ver `decisiones_vision.md` |
 | Posición de la cámara (18 oct) | Diagonal ~45°, 40–80 cm. Altura exacta: definir con V2 |
 | Protocolo | MQTT para estados y comandos; UDP/WebSocket para video |
-| Red | Router de viaje propio; MP257 por Ethernet |
+| Red | ~~Router de viaje propio; MP257 por Ethernet~~ → desde el 15–16 nov, SoftAP `mascota-cam` de la ESP32-CAM (máx. 4 clientes: mp1 + cuerpo + 2 libres) |
 | Nube | No |
 | Cámara final (15 nov) | ESP32-CAM + OV5640 en **SoftAP `mascota-cam`**, MJPEG VGA, calidad 12, tope 5 fps; la visión toma 2 fps. Plan B (webcam) descartado |
 | Detector (16 nov) | YOLO COCO en **CPU** (ONNX) en un hilo aparte, alternando cuadro completo y zona de trabajo: p50 361 ms, p95 621 ms; la pose (NPU) nunca lo espera |
 | Orientación de la cámara (16 nov) | El giro de 180° venía del montaje físico; firmware con `vflip 0 / hmirror 1` y cámara reacomodada → imagen derecha |
+| Cuerpo con pantallas (16 nov) | El ESP32 cuerpo usa **2 OLED SH1106** en lugar de ojos WS2812, servo MG90S y MAX98357A + bocina |
+| Energía de la mascota (16 nov) | La calcula el **ESP32 cuerpo** (`estados.cpp`) con el estado que publica la visión; ya no la MP257 #2 |
+| Broker MQTT (16 nov) | **Mosquitto en la MP257 #1**, listener 1883 en 0.0.0.0, anónimo (red cerrada `mascota-cam`). La mp1 tiene IP fija **192.168.4.200** en esa red y ya no se une a IZZI |
 | Puntos negros del OV5640 (16 nov) | No se corrigen: una prueba A/B con controles mostró que no afectan a pose, rasgos ni detector |
 
 ## 13. Decisiones abiertas
-- Dejar la MP257 #1 conectada **solo** a `mascota-cam` (quitar la red de la casa): pierde el acceso por Wi-Fi de desarrollo; queda el cable.
+- Lógica de DUDA y gracia en el cuerpo: la visión ya tolera 10 s antes de DUDA; el cuerpo suma `SEG_GRACIA` 5 s (ver estado_sesion, 16 nov noche).
 - Guion de la prueba en vivo de 4 min (pasos y tiempos) para validar los estados con la cámara final.
 - Altura e inclinación final de la cámara (depende de V2).
 - Modelo de detección exacto (depende de V1).

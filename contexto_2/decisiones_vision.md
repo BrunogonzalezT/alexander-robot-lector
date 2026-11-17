@@ -272,3 +272,7 @@
 - Sale de CALIBRANDO a los **92 s** (d ~1.0–1.9, umbral 3.1). Ciclo **2.00 fps**, 536 cuadros nuevos de 540, **edad del cuadro p50 156 / p95 276 ms**, pose p50 28 / p95 55 ms (NPU), detector p50 361 / p95 621 ms (CPU, hilo aparte), 0 reconexiones. Cumple el criterio de transporte y latencia.
 - Detector en la placa funcionando tras el arreglo: celular hasta 0.27, libro hasta 0.58.
 - **No sirve para evaluar estados:** no se siguió un guion (Bruno hizo cosas libres). Solo hubo una detección (`celular` a los 256 s); la presencia marcó 1.00 todo el tiempo. Repetir con un guion que el propio script anuncie paso a paso.
+
+## 16 nov 2026 (noche) — modo `--guion` y broker en la mp1
+- `mascota_vivo.py --guion`: guion fijo de 380 s (leer 100 calib / leer 60 / mirar a un lado 50 / leer 40 / celular 30 / leer 30 / salir 30 / leer 40), en `src/mascota_vision/guion.py`. Anuncia cada paso y avisa 5 s antes del siguiente; columna `paso` en el CSV (vacía sin guion); termina sola; tabla por paso con la secuencia publicada, 1.ª transición (contra el estado vigente al empezar el paso) y segundos hasta el estado esperado; se guarda como `*_guion.txt`. Con `--esperar-inicio` el guion arranca al recibir `inicio`. `--calib` debe ser ≤ 100 s. 4 pruebas nuevas (115 pasan).
+- Broker: Mosquitto en la mp1 (`board/mosquitto_mascota.conf`: listener 1883 0.0.0.0, anónimo, sin persistencia). Instalación pendiente de confirmar.

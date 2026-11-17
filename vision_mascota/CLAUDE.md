@@ -6,9 +6,9 @@ Las reglas de trabajo (modo asistente) están en el `CLAUDE.md` de la raíz.
 
 ## Contexto del proyecto completo
 
-Lee estos archivos al empezar (copias de los documentos del proyecto en claude.ai, en la carpeta `contexto/` de la raíz):
-- `../contexto/contexto_robot_mascota.md`: el sistema completo (robot, casa, voz, requisitos RF/RNF, cronograma y riesgos).
-- `../contexto/decisiones_vision.md`: registro de decisiones del módulo de visión.
+Lee estos archivos al empezar (copias de los documentos del proyecto en claude.ai, en la carpeta `contexto_2/` de la raíz):
+- `../contexto_2/contexto_robot_mascota.md`: el sistema completo (robot, casa, voz, requisitos RF/RNF, cronograma y riesgos).
+- `../contexto_2/decisiones_vision.md`: registro de decisiones del módulo de visión.
 
 **Arquitectura final:**
 - El robot ahora tiene **dos ruedas** (motores N20), **ojos LED WS2812** y un servo que mueve la cámara. Ya no es cuadrúpedo ni usa la XIAO.
@@ -118,11 +118,11 @@ python scripts/replay_mqtt.py data/exp02/20261109_P01_guion.csv --velocidad 10
 3. **Semana 3:** publicar eventos por MQTT (`vision/estado`) hacia la mascota y **detección de celular** con YOLOv8n COCO sobre el recorte de las muñecas (obligatoria: la pose sola no lo distingue).
 4. **Semanas 4–5:** pruebas medidas (falsas alarmas cada 10 min, latencia de detección), ajuste de umbrales, demo y reporte.
 
-**Hecho (18 oct):** experimento 01 (frente y diagonal) → se eligió la **diagonal**. Semana 2 implementada y probada con replay (`scripts/replay_session.py`). Resultados en `../contexto/decisiones_vision.md`.
+**Hecho (18 oct):** experimento 01 (frente y diagonal) → se eligió la **diagonal**. Semana 2 implementada y probada con replay (`scripts/replay_session.py`). Resultados en `../contexto_2/decisiones_vision.md`.
 
 **Hecho (12 nov):** detector de celular y libro, experimento 02 con guion (P01–P04), candado ajuste/prueba, máquina de estados nueva (V6) y publicador MQTT (V7).
 
-**Siguiente tarea:** ver `../contexto/estado_sesion.md`, que es lo que se mantiene al día.
+**Siguiente tarea:** ver `../contexto_2/estado_sesion.md`, que es lo que se mantiene al día.
 
 ## Reglas para Claude
 
