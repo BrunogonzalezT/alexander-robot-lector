@@ -213,6 +213,18 @@ def hits_from_row(row: dict, p: WindowParams = DEFAULT_PARAMS) -> tuple[bool, bo
             return float(row.get(k))
         except (TypeError, ValueError):
             return math.nan
+    if row.get("dets") is not None:            # grabado con mascota_vivo: todas las cajas, como en vivo
+        phone = book = False
+        for c in filter(None, row["dets"].split("|")):
+            cls, conf, x1, y1, x2, y2, _ = c.split(":")
+            conf = float(conf)
+            area = max(0.0, float(x2) - float(x1)) * max(0.0, float(y2) - float(y1))
+            if cls == "p":
+                phone = phone or phone_hit(conf, area, p)
+                book = book or book_like_phone(conf, area, p)
+            else:
+                book = book or book_hit(conf, p)
+        return phone, book
     area = (f("phone_x2") - f("phone_x1")) * (f("phone_y2") - f("phone_y1"))
     return (phone_hit(f("phone_conf"), area, p),
             book_hit(f("book_conf"), p) or book_like_phone(f("phone_conf"), area, p))

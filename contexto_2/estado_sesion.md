@@ -1,3 +1,80 @@
+# Actualización (25 nov 2026, noche) — listo para decidir el jueves 26 (plan A o B)
+- **Regla:** si el robot no vuelve el jueves 26 a las 12:00, se decide solo con P03 y P04 robot (**plan B**). Umbrales, `states.py`, `window.py`, `baseline.py` y `pipeline.py` sin cambio; **los valores por defecto los decide Bruno el 26**.
+- **Script de decisión:** `scripts/propuestas_p01_p05.sh` sin argumentos = plan B; `… 20261126` = copia P01/P05 `robot2fps` por `mp1c`, valida y agrega a `ajuste`. Probado con una placa falsa: agrega, es idempotente, no pisa un archivo distinto y rechaza P06 o una sesión interrumpida.
+- **Corregido:** la prueba saltada (buscaba `contexto/`, hoy `contexto_2/`); una sesión repetida ahora se llama `robot2fpsb` y no `_2`, porque el candado dejaba `_2` fuera del ajuste. `--calib` contra `a.pasos[0]` ya tiene prueba. **160 pruebas pasan, 0 saltadas.**
+- **e2e repetida:** 1.99 fps, 9 repetidos (el hueco de 4.5 s) y 347/347 ventanas iguales vivo = replay.
+- **Protocolo del observador:** `contexto_2/protocolo_observador.md`. `x`+Enter anula las marcas del paso y `#` es nota. Agregado a la definición de latencia **antes** de abrir la prueba.
+- **Pendiente:**
+  1. Bruno confirma que L_obs/FA_obs deciden y aprueba `x`/`#`.
+  2. Copiar a la mp1 `mascota_vivo.py`, `grabador.py`, `latencia.py`, `exp02.py` y `evaluacion.py` (**con confirmación**).
+  3. Probar con la cámara real.
+  4. Grabar P01 y P05.
+  5. Decidir.
+- `record_exp02.py` sigue nombrando `_2` las repetidas: si se usa, mover la fallida a `descartadas/` antes de repetir.
+
+# Actualización (25 nov 2026) — propuestas, definición de latencia y grabación con el sistema real
+- **El robot no estuvo disponible; P01 y P05 siguen sin grabar.** Umbrales y `states.py` sin cambio.
+- `mascota_vivo --guion exp02` graba guion, CSV y JSON de exp02 con el sistema real (2 fps, detector en hilo) y marcas del observador con Enter. `--guion` solo sigue siendo el de 380 s. **Falta copiarlo a la mp1 y probarlo con la cámara real.**
+- **Definición de latencia fija** y tabla de propuestas en `decisiones_vision.md` (25 nov).
+- **Siguiente:** grabar P01 y P05 → `scripts/propuestas_p01_p05.sh AAAAMMDD` (agrega a `ajuste` y reporta) → decidir `book_ok`, piso del celular y salida. Confirmar que L_obs/FA_obs deciden RNF-01/02.
+
+# Actualización (23 nov 2026, noche) — P03 y P04 con la cámara del robot
+- `20261123_P03_robot` y `_P04_robot` copiadas y en `ajuste`; diagnóstico en `decisiones_vision.md`. Umbrales sin cambio.
+- **Siguiente:** grabar P01 y P05 con la misma herramienta (poner la hora, `sync` al final); decidir `book_ok` y piso de área del celular con las 4 robot; decidir con qué herramienta se graba P06–P07 antes de abrirlas.
+
+# Actualización (22 nov 2026, noche) — initrd, huecos explicados, V2b lista
+- `extlinux.conf`: `roottimeout=30 init_fatal_sh=1` aplicado (respaldo `.antes_roottimeout_20261122`); 5 reinicios OK.
+- **Huecos del stream:** firmware de diagnóstico en la cámara (OTA). `fb_get` ≤ 1 ms; los 25 huecos coinciden con envíos TCP lentos → no es la captura, no se tocó xclk. Limitación conocida (ver `decisiones_vision.md`).
+- **Siguiente:** V2b (`v2b_libro_ventanas.py`, 5 casos de 60 s) para decidir `sin_libro`.
+
+# Actualización (22 nov 2026, tarde) — arranque, U-Boot y huecos
+- **Corrección de los cuadros repetidos** en `mascota_vivo` (`vivo.py`: `SoloNuevos` + `Republicador`), 124 pruebas, copiado a la mp1. Ver `decisiones_vision.md`.
+- **Arranque probado:** 1 en frío + 6 reinicios: AP, DHCP, mosquitto y clientes solos en ~15–18 s de Linux. Tablas en `vision_mascota/board/red_ap/mediciones.md`; lista en `vision_mascota/board/ARRANQUE.md`.
+- `extlinux.conf`: `DEFAULT`/`PROMPT 0`/`TIMEOUT 10` (respaldo `.orig_20261122`). Laptop: regla udev `99-stlink-sin-modemmanager.rules` (ModemManager mandaba `AT` a la consola).
+- **Riesgo abierto:** 1 de 8 arranques la SD tardó 13 s y el initrd (`roottimeout` 5 s) se quedó mudo. **Propuesto, sin aplicar:** `roottimeout=30 init_fatal_sh=1` en el `APPEND`.
+- Respaldo de la SD: `~/respaldo_mp1_sd_20261122.img.gz` (restaurar: ver `ARRANQUE.md`).
+- **Siguiente:** OTA de diagnóstico de la cámara (contadores en `/status`, cruzar con `measure_stream`; si es la captura, `xclk` 20 → 16 MHz). Luego V2b (`v2b_libro_ventanas.py`) para decidir `sin_libro`.
+
+# Actualización (22 nov 2026) — la mp1 es el punto de acceso `mascota-red`
+- **Red nueva, activa y persistente:** hostapd habilitado (wpa_supplicant deshabilitado) en la mp1, `mascota-red`, canal 1, 192.168.50.1. Cámara en modo estación en **.10** (stream `http://192.168.50.10:81/stream`), cuerpo en **.11**, broker en **.1**. Archivos y script en `vision_mascota/board/red_ap/` (`red_ap.sh estado|regresar`); clave en `clave_red.secret` y respaldos de firmware en `firmware_sentidos/respaldo_red/` (no se suben).
+- **Medido (tabla en `vision_mascota/board/red_ap/mediciones.md` y `decisiones_vision.md`):** línea base 4.34 fps / 4 huecos; AP canal 1 **4.51 fps / 2 huecos**; AP canal 6 4.42 / 3. Cuerpo 6/6 sin cortes en las tres. Se queda el canal 1.
+- **Pendiente 1:** los huecos de ~4.5 s salen con cualquier canal y topología → diagnosticar en la cámara (serie o contadores en `/status` con `fb_get` y `send_chunk` lentos).
+- **Pendiente 2:** **no se probó un reinicio de la mp1** con hostapd habilitado (que levante solo el AP, la IP .1 y el DHCP). Hacerlo antes de la entrega. Por el cable `mp1c` hay acceso aunque falle.
+- **Pendiente 3:** `mascota_vivo` ahora se corre con `--src http://192.168.50.10:81/stream --mqtt localhost`. `mascota_vivo.py` en la mp1 no se actualizó (solo cambió el texto de ayuda).
+- El ESP32 del cuerpo traía otro programa (CAN/MCP2515); se regrabó. **Etiquetar las placas.**
+- El reloj de la mp1 marca 17 nov (sin NTP): no confiar en las fechas de sus logs.
+- **Subir a claude.ai:** `contexto_robot_mascota.md` (§5, §6, riesgos 8–9, registro de decisiones), `decisiones_vision.md` (22 nov) y `aprendizajes.md`.
+
+# Actualización (19 nov 2026, demo) — cuerpo grabado y probado con la mp1
+- mp1 ya en Linux; mosquitto activo; `mascota_vivo.py` y `prueba_cuerpo.sh` copiados (md5 igual).
+- **Cuerpo no conectaba al Wi-Fi: contraseña equivocada.** Ni `sentidos/robot_lector/secrets.h` ni `firmware_sentidos/camara_stream/secrets.h` coinciden con la clave real de la cámara (la mp1 la tiene como PSK hex). Se puso en el `secrets.h` del cuerpo el **PSK de 64 hex de la mp1** y se regrabó → `[wifi]` a 2.8 s, `[mqtt] ok` a 3.2 s. Respaldo del `secrets.h` viejo en el scratchpad. **Pendiente:** actualizar `camara_stream/secrets.h` con la clave real.
+- USB del cuerpo: `usb1-port6 disabled by hub (EMI?)` + `error -71`; se arregló cambiando el cable.
+- `prueba_cuerpo.sh 1`: el cuerpo recibió LEYENDO, celular, ausente y LEYENDO final; **perdió DUDA y parte de LEYENDO** por 2 cortes (Wi-Fi caído 68–88 s; MQTT sin mensajes 94–120 s). RSSI −77 a −85 dBm en todos (antes −57) → enlace débil.
+- **Segunda prueba (cámara en cargador de pared, antena GPS, mp1 a ~50 cm): sin cortes.** El cuerpo recibió los 6 pasos, cada uno <1 s después de publicarlo; 0 desconexiones, 0 reinicios, 0 `cmd`. RSSI: cámara ve −49/−53 y −71/−74; mp1 ve −67/−70. Suficiente para la demo; sigue pendiente una antena de 2.4 GHz.
+- **Botón fantasma:** en cada arranque sale `{"cmd":"inicio"}` a los 1.9 s sin tocar (GPIO2). Se pierde porque MQTT aún no conecta; no llegó nada a `mascota/vision/control` durante la prueba.
+
+# Actualización (19 nov 2026) — verificación antes de la demo
+- Re-verificado: `estados.*` = los de Descargas; compila visión (964 KB) y botón (319 KB); visor con letras grandes revisado en imagen; 119 pruebas pasan **con `.venv`** (con el python del sistema fallan 7 por falta de tflite/cv2 viejo, no por el cambio).
+- Puerto del cuerpo: CP2102 = `/dev/ttyUSB1` (el CH340 `/dev/ttyUSB0` es la base de la ESP32-CAM).
+- mp1 sin respuesta por `mp1` ni `mp1c`: **falta copiar `mascota_vivo.py` y `prueba_cuerpo.sh`**.
+
+# Actualización (18 nov 2026) — cuerpo completo, prueba sin visión y visor para la demo
+- `estados.h/.cpp` reales (de Descargas) copiados a `sentidos/robot_lector/`. Se dejó el `sensor.cpp` corregido (= `mqtt_nuevo` + las 4 correcciones del 16 nov); `config.h` y `secrets.h` (`MQTT_HOST 192.168.4.200`) ya estaban.
+- **Compila** con `esp32:esp32:esp32`: visión 964 KB, botón (`-DFUENTE_SENSOR=0`) 319 KB. **Sin grabar** (lo graba Bruno).
+- `sentidos/prueba_cuerpo.sh`: publica cada 2 s LEYENDO → NO_LEYENDO/celular → LEYENDO → DUDA → NO_LEYENDO/ausente → LEYENDO (104 s por vuelta; argumento = vueltas). Probado en seco con un `mosquitto_pub` falso; **falta copiarlo a la mp1** (no respondía).
+- Visor `--stream`: `hud()` de `mascota_vivo.py` ahora muestra estado, motivo y `d / umbral` en letras grandes (solo dibujo; 119 pruebas pasan). **Falta copiarlo a la mp1.** Umbrales y `states.py` sin cambios.
+
+# Actualización (17 nov 2026) — prueba con --stream y V2b preparada
+- **Prueba con `--stream` (180 s, Bruno):** celular y DUDA sí funcionan con la cámara final. **Defecto principal:** sin libro, sin celular y sin hacer nada marca LEYENDO, porque `sin_libro` está apagada desde el 8 nov (con la webcam el libro plano no entraba en cuadro). Con el OV5640 (~100°) el libro y las manos sí salen.
+- **Con poca luz la imagen sale morada.** Pendiente medir si afecta a la pose (presencia y puntos de la cara con luz normal vs. poca luz).
+- **V2b lista** (`scripts/v2b_libro_ventanas.py`, ya en la mp1; 4 pruebas nuevas, 119 pasan): 5 casos de 60 s anunciados; book_frac por ventana con conf ≥ 0.10 y ≥ 0.05, conf. mediana/máx de book, área de la caja, presencia; separación con libro vs sin libro y mejor umbral. **No se cambiaron umbrales ni `states.py`.**
+
+# Actualización (17 nov 2026, madrugada) — primera corrida con --guion (no válida)
+- `vivo_20261117_031202_stai` (+ `_guion.txt`): 2.00 fps, edad p95 364 ms, detector p95 625 ms, 0 reconexiones, MQTT conectado. **No sirve para evaluar los estados:** Bruno miraba la terminal para seguir los pasos (calibró girando la cabeza; ausente falso en "leer"; en "salir" siguió en cuadro; en "regresa" no estaba). Celular 0.00 en todo el paso 5 (sí aparece 0.12 en pasos 1 y 6).
+- Señal real a vigilar: presencia 0.5–0.9 aun sentado (cuadros sin persona). Revisar el encuadre con `--stream` antes de repetir.
+- **Siguiente (con el equipo):** repetir el guion con un compañero que lea los pasos en voz alta; quien lee no ve la terminal.
+- **Regla (Bruno, 17 nov):** quien hace el guion en vivo debe ser **P01–P04** (ajuste). P05–P06 no participan en nada antes de la prueba final; si no, lo que se ajuste con su corrida contamina la medición de RNF-01/RNF-02.
+
 # Actualización (16 nov 2026, noche) — cuerpo por MQTT, guion y broker en la mp1
 - **Arquitectura nueva** (anotada en contexto §5, §6, §7.6, §12): el ESP32 cuerpo (`sentidos/robot_lector`) usa **2 OLED SH1106** (sin ojos WS2812, servo ni bocina), **calcula la energía él mismo** y el **broker Mosquitto va en la mp1**. La red de todo es la SoftAP `mascota-cam`.
 - **Cuerpo con Wi-Fi/MQTT:** `sentidos/sensor.cpp`, `config.h`, `secrets.h` vienen de Claude chat (`sentidos/mqtt_nuevo/`, sin tocar); originales en `sentidos/respaldo_8nov/`. Correcciones: (1) el botón decide `inicio`/`fin` según si llegan estados (antes, una variable local que se desincronizaba); (2) sin mensajes por 6 s cuenta como leyendo (antes conservaba un `NO_LEYENDO` y la energía seguía bajando tras `fin`); (3) `setConnectionTimeout(1000)`; (4) `#ifndef FUENTE_SENSOR`.

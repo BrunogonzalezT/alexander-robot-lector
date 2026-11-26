@@ -76,13 +76,15 @@ class Resultado:
 
 
 def replay(path, sp: StateParams | None = None, wp: WindowParams | None = None,
-           calib_s: float = 90.0, gracia_s: float = 12.0, candado: bool = True) -> Resultado:
+           calib_s: float = 90.0, gracia_s: float = 12.0, candado: bool = True,
+           fabrica=None, hits=None) -> Resultado:
     """`candado=False` solo para datos sintéticos o cuando el script ya llamó a
-    `split.abrir_prueba`."""
+    `split.abrir_prueba`. `fabrica` (-> tubería) y `hits` (fila -> (celular, libro)) son para
+    probar variantes (`propuestas.py`); por defecto es el sistema tal cual."""
     if candado:
         split.exigir_ajuste([path])
     wp = wp or WindowParams()
-    pipe = AttentionPipeline(calib_s=calib_s, params=sp, window_params=wp)
+    pipe = fabrica() if fabrica else AttentionPipeline(calib_s=calib_s, params=sp, window_params=wp)
     filas, pasos = [], []                     # pasos: [nombre, etiqueta_guion, t0, t1]
     with open(path) as fh:
         for r in csv.DictReader(fh):
@@ -95,7 +97,7 @@ def replay(path, sp: StateParams | None = None, wp: WindowParams | None = None,
             if not pasos or pasos[-1][0] != r["paso_nombre"]:
                 pasos.append([r["paso_nombre"], r["etiqueta_guion"], t, t])
             pasos[-1][3] = t
-            ph, bk = hits_from_row(r, wp)
+            ph, bk = hits(r) if hits else hits_from_row(r, wp)
             e = pipe.push(t, {k: _f(v) for k, v in r.items()
                               if k not in ("paso_nombre", "etiqueta", "etiqueta_guion", "book_vista",
                                            "phone_vista")}, ph, bk)

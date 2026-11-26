@@ -49,7 +49,7 @@ def test_abrir_prueba_exige_commit_y_registra(tmp_path):
 
 def test_split_real_es_coherente(tmp_path):
     s = S.cargar()
-    assert len(s["ajuste"]) == 4 and s["prueba"]["participantes"] == ["P05", "P06"]
+    assert len(s["ajuste"]) >= 6 and s["prueba"]["participantes"] == ["P06", "P07"]
     malo = dict(s, prueba={"participantes": ["P01"], "sesiones": []})
     p = tmp_path / "split.json"
     p.write_text(json.dumps(malo))
@@ -85,3 +85,35 @@ def test_los_scripts_llevan_el_candado(tmp_path):
         r = subprocess.run([sys.executable, str(raiz / "scripts" / script), str(p05), *extra],
                            capture_output=True, text=True, timeout=60)
         assert r.returncode != 0 and "[candado]" in r.stderr and "Traceback" not in r.stderr, script
+
+
+@pytest.mark.parametrize("fecha", ["20261126", "20261127"])
+def test_robot2fps_de_p01_p05_entra_a_ajuste_y_p06_p07_siguen_cerrados(fecha):
+    s = json.loads(S.SPLIT_PATH.read_text())
+    d = S.SPLIT_PATH.parent
+    nuevas = [f"{fecha}_P01_robot2fps", f"{fecha}_P05_robot2fps"]
+    # antes de --agregar no cuentan (no se ajusta con algo que nadie revisó)
+    assert all(S.conjunto(d / f"{n}.csv", s) == S.FUERA for n in nuevas)
+    s["ajuste"] += nuevas                       # lo que hace propuestas_exp02.py --agregar
+    tmp = d / "_split_tmp_test.json"
+    try:
+        tmp.write_text(json.dumps(s))
+        s = S.cargar(tmp)                       # sigue siendo un split válido
+    finally:
+        tmp.unlink(missing_ok=True)
+    for n in nuevas:
+        assert S.conjunto(d / f"{n}.csv", s) == S.AJUSTE
+    S.exigir_ajuste([d / f"{n}.csv" for n in nuevas], s)
+    for p in ("P06", "P07"):
+        for ses in ("robot2fps", "robot", "guion"):
+            assert S.conjunto(d / f"{fecha}_{p}_{ses}.csv", s) == S.PRUEBA
+        with pytest.raises(S.CandadoError):
+            S.exigir_ajuste([d / f"{fecha}_{p}_robot2fps.csv"], s)
+    # meter a P06 en ajuste rompe el split
+    s["ajuste"].append(f"{fecha}_P06_robot2fps")
+    with pytest.raises(S.CandadoError):
+        tmp.write_text(json.dumps(s))
+        try:
+            S.cargar(tmp)
+        finally:
+            tmp.unlink(missing_ok=True)

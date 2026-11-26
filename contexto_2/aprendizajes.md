@@ -93,3 +93,47 @@ Conceptos clave del proyecto, en pocas líneas. Claude agrega viñetas al cerrar
 - **El estado se deduce de lo que llega, no de una variable local:** un botón que "recuerda" si la sesión está activa se desincroniza en cuanto el otro lado se reinicia; preguntar "¿me están llegando estados?" siempre dice la verdad.
 - **Las tolerancias se suman en serie:** si la visión ya espera ~10 s antes de DUDA y el cuerpo agrega 5 s de gracia, el niño ve la reacción a los ~25 s. Cada capa debe saber qué tolerancia ya aplicó la anterior.
 - **Un `bool` pierde información:** "leyendo sí/no" no puede decir "no sé" (DUDA) ni "no hay sesión"; por eso hay que mandar el estado completo hasta la capa que decide la reacción.
+
+## 18 nov 2026 — cuerpo completo y prueba sin visión
+- **Arduino solo compila lo que está en la carpeta del sketch:** los `.cpp/.h` sueltos en otra carpeta no existen para el compilador; por eso todo va en `sentidos/robot_lector/`.
+- **Un `#define` se puede forzar desde fuera:** con `#ifndef FUENTE_SENSOR` en `config.h`, `--build-property compiler.cpp.extra_flags=-DFUENTE_SENSOR=0` compila el modo botón sin editar el archivo.
+- **Probar cada pieza con entradas falsas:** publicar con `mosquitto_pub` los mismos JSON que mandaría la visión prueba el cuerpo solo; si algo falla, ya sabes que no es la cámara.
+- **Las pruebas dependen del entorno:** con el python del sistema fallaban 7 (sin tflite, OpenCV distinto); en `.venv` pasan las 119. Antes de culpar al código, confirma que corres con el mismo intérprete.
+- **Nombra los puertos por su chip, no por su número:** `/dev/serial/by-id/...CP2102...` siempre es el cuerpo; `/dev/ttyUSB1` puede cambiar al reconectar.
+
+## 19 nov 2026 — demo: cuerpo conectado
+- **WPA2 guarda la clave como PSK = PBKDF2(contraseña, SSID):** con eso se puede comparar qué contraseña es la correcta sin mostrarla, y el ESP32 acepta el PSK de 64 hex directo en `WiFi.begin`.
+- **`error -71` en USB = señal corrupta (cable/alimentación), no código:** el kernel lo dice en `journalctl -k`; primero cambia el cable.
+- **−80 dBm o peor en 2.4 GHz = enlace que se cae:** los mensajes se pierden aunque todo el software esté bien; la solución es antena/posición, no reintentos.
+
+
+## 22 nov 2026 — la mp1 como punto de acceso
+- **Para separar dos causas, cambia una sola cosa a la vez:** línea base, luego la topología con el mismo canal y después otro canal. Como los huecos de ~4.5 s salieron en las tres configuraciones, no son del canal ni de quién hace de AP.
+- **Basura en el serie a cualquier velocidad = otro programa, no un cable malo:** probando varias velocidades, a 100 000 baud se leyó texto (`MCP2515`). La placa traía un firmware de otro proyecto.
+- **systemd-networkd puede elegir la configuración según el modo del Wi-Fi** (`WLANInterfaceType=ap`). Así el mismo `wlan0` es AP o cliente según qué servicio corra, hostapd o wpa_supplicant, y regresar no borra archivos. Ojo: un `.network` nuevo necesita `networkctl reload`.
+- **OTA evita el USB:** la cámara se regrabó por Wi-Fi desde la mp1 con `espota.py`, y si falla conserva el firmware anterior, porque OTA escribe en la otra partición.
+- **Un cuadro repetido no es un cuadro nuevo:** si la cámara se atora, "el más reciente" sigue siendo el mismo, y contarlo 9 veces inflaba la ventana (un solo celular → 45 %). Se filtra por la marca de tiempo del cuadro, no por cuántas veces se leyó.
+- **Una consola serie también es una entrada:** U-Boot detiene el arranque con cualquier byte. Una terminal que contesta `ESC[6n` y ModemManager, que manda `AT` a todo `/dev/ttyACM*`, se lo mandan sin que nadie toque el teclado.
+- **Las fallas raras salen al repetir:** la SD apareció tarde en 1 de 8 arranques. Un solo reinicio exitoso no prueba nada; el initrd esperaba solo 5 s (`roottimeout`).
+- **Medir cada tramo separa las causas:** cronometrar `fb_get` y el envío por separado mostró que la cámara tenía el cuadro listo en 1 ms y que se atoraba el envío. Sin eso, el cambio de xclk habría sido a ciegas.
+- **TCP con poco búfer espera el RTO:** si se pierde un paquete y hay menos de 3 segmentos detrás, no llegan los 3 ACK duplicados de la retransmisión rápida. El emisor espera ~1 s, y el doble si se pierde otra vez.
+- **`init_fatal_sh`:** si el initrd falla, deja un shell en vez de colgarse. Ante una falla rara es mejor una placa que se puede revisar que una muda.
+
+## 2026-11-23 — Split final y grabación sin pantalla
+- **Split ajuste/prueba por participante:** ajuste = P01–P05, prueba = P06–P07. Separar por persona (no por cuadro) evita que el modelo "conozca" a quien lo evalúa.
+- **Guion headless:** en la mp1 sin pantalla, `record_exp02.py --headless` ahora acepta el guion y anuncia cada paso en la terminal; la etiqueta sale del tiempo del guion (sin teclas ni pausa).
+
+## 23 nov 2026 — Diagnóstico de P03 y P04 con la cámara del robot
+- **Que una señal valga 0 sin libro no basta:** separa solo si leyendo casi nunca vale 0. `book_frac` falla en lo segundo (P04 leyó 70 s sin que se detectara el libro).
+- **Una regla puede volverse dañina al cambiar la cámara:** `book_ok` evitaba falsas alarmas cuando el libro casi no se veía; ahora que se ve siempre, tapa `mirando_fuera`. Contraprueba: apagar solo esa regla y ver qué cambia.
+- **Latencia medida = retraso de la persona + del sistema:** el celular apareció 6–7 s después del anuncio, así que medir desde el anuncio hace casi imposible el < 10 s.
+
+## 25 nov 2026 — Propuestas y definición de latencia
+- **Definir la métrica antes de ver la prueba:** si se elige "desde el anuncio" o "desde que se ve" después de medir, uno tiende a escoger la que sale mejor. Por eso se fija por escrito y se reportan las dos.
+- **El inicio del evento lo marca una persona, no el mismo detector:** si el detector decide cuándo empezó el celular, los segundos que tardó en verlo desaparecen de la latencia.
+- **Diseñar con unas sesiones y confirmar con otras, también dentro de "ajuste":** P03–P04 inventan las variantes; P01 y P05 dicen si sirven.
+
+## 25 nov 2026 (noche) — Protocolo del observador y verificaciones
+- **Una prueba que se salta sin avisar no prueba nada:** al renombrar `contexto/` a `contexto_2/`, la prueba que compara el guion del código con el documento quedó en "skipped". Un `skip` también se revisa.
+- **Errores humanos con regla escrita:** si el observador se adelanta, `x` + Enter anula esa marca. Sin una regla así, cada error se corrige "a ojo" después de ver los resultados, que es lo que se quiere evitar.
+- **Los nombres de archivo también son contrato:** el candado trata lo que sigue a `_` como derivado; una sesión repetida `_2` habría quedado fuera del ajuste. Ahora se llama `robot2fpsb`.

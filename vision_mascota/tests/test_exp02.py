@@ -13,7 +13,7 @@ from mascota_vision.exp02 import (COLUMNS, ETIQUETAS, GUION, HEAD_FEATURES, KP_C
                                   Etiquetador, Paso, Procesador, git_info)
 from mascota_vision.pose.base import PersonPose  # noqa: E402
 
-CONTEXTO = ROOT.parent / "contexto" / "contexto_robot_mascota.md"
+CONTEXTO = ROOT.parent / "contexto_2" / "contexto_robot_mascota.md"
 
 
 # ---------------------------------------------------------------- Etiquetador
@@ -299,7 +299,7 @@ def _guion_contexto():
     return pasos
 
 
-@pytest.mark.skipif(not CONTEXTO.exists(), reason="no está contexto/contexto_robot_mascota.md")
+@pytest.mark.skipif(not CONTEXTO.exists(), reason="no está contexto_2/contexto_robot_mascota.md")
 def test_guion_coincide_con_contexto_7_7():
     ctx = _guion_contexto()
     assert len(ctx) == 10

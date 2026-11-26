@@ -90,7 +90,7 @@ python scripts/eval_v5.py data/exp02/20261109_P01_guion.csv
 python scripts/replay_mqtt.py data/exp02/20261109_P01_guion.csv --velocidad 10
 ```
 
-**Candado de datos:** `data/exp02/split.json` separa ajuste (P01–P04) y prueba (P05–P06). Los scripts rechazan lo que no sea de ajuste. `--abrir-prueba` solo se usa una vez, al final, con el código en commit y sin cambiar umbrales.
+**Candado de datos:** `data/exp02/split.json` separa ajuste (P01–P05) y prueba (P06–P07). Los scripts rechazan lo que no sea de ajuste. `--abrir-prueba` solo se usa una vez, al final, con el código en commit y sin cambiar umbrales.
 
 ## Estructura
 

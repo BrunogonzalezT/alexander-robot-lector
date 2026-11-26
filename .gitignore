@@ -8,3 +8,7 @@ vision_mascota_v0.3/
 **/.pytest_cache/
 # Claude Code local
 .claude/settings.local.json
+# Claves (red mascota-red, OTA)
+**/*.secret
+# Respaldos de firmware y secrets (red mascota-cam), no se suben
+**/respaldo_red/
