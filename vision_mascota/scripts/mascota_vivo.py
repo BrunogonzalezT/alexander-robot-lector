@@ -7,9 +7,12 @@ tiempo hay que estar haciendo la tarea normal. Después imprime cada cambio de e
 PC:     python scripts/mascota_vivo.py --src 0
         python scripts/mascota_vivo.py --src 0 --calib 30        # calibración corta para probar
 Placa:  python3 scripts/mascota_vivo.py --backend stai --model auto --src /dev/video7 --headless --stream 8080
-Red:    --src http://192.168.4.1:81/stream
+Red:    --src http://192.168.50.10:81/stream
 Guion:  ... --guion        anuncia los pasos de la prueba en vivo (380 s), guarda el paso en
                            el CSV y al final imprime la tabla por paso (mascota_vision/guion.py)
+        ... --guion exp02 --participante P01 --sesion robot2fps --altura-persona 169 --cam-altura 15 --cam-dist 50
+                           guion del experimento 02 (700 s) y CSV/JSON de exp02 con el sistema real
+                           (2 fps, detector en hilo). Enter = inicio observable del evento (observador)
 
 Privacidad (RNF-06): el CSV (--log) solo lleva números y estados, nunca imágenes.
 """
@@ -35,11 +38,13 @@ from mascota_vision.detector import create_detector, dibujar, resumen, zona_trab
 from mascota_vision.draw import draw_person  # noqa: E402
 from mascota_vision.features import FeatureExtractor  # noqa: E402
 from mascota_vision import guion as G  # noqa: E402
+from mascota_vision.grabador import GrabadorExp02, Marcas, pasos_exp02  # noqa: E402
 from mascota_vision.mqtt import Publicador, Sesion  # noqa: E402
 from mascota_vision.pipeline import AttentionPipeline  # noqa: E402
 from mascota_vision.window import WindowParams, hits_from_dets  # noqa: E402
 from mascota_vision.pose import create_backend  # noqa: E402
 from mascota_vision.states import DETECCION  # noqa: E402
+from mascota_vision.vivo import Republicador, SoloNuevos  # noqa: E402
 
 class DetectorHilo:
     """Corre el detector en otro hilo sobre el cuadro más reciente, alternando vistas.
@@ -129,26 +134,51 @@ def parse_args():
                     help="publica en mascota/vision/estado y obedece mascota/vision/control")
     ap.add_argument("--esperar-inicio", action="store_true",
                     help="con --mqtt: no evalúa hasta recibir {\"cmd\": \"inicio\"}")
-    ap.add_argument("--guion", action="store_true",
-                    help=f"prueba en vivo guiada ({G.total():.0f} s): anuncia pasos, implica --log y termina sola")
+    ap.add_argument("--guion", nargs="?", const="vivo", default=None, choices=["vivo", "exp02"],
+                    help=f"prueba guiada: anuncia pasos, implica --log y termina sola. vivo = {G.total():.0f} s; "
+                         "exp02 = guion del experimento 02 (700 s) y graba CSV/JSON de exp02")
+    g = ap.add_argument_group("solo --guion exp02")
+    g.add_argument("--participante", help="id anónimo P01, P02... (sin nombres)")
+    g.add_argument("--sesion", default="robot2fps", help="letras y números, p. ej. robot2fps")
+    g.add_argument("--altura-persona", type=float, help="estatura aprox. (cm)")
+    g.add_argument("--cam-altura", type=float, help="altura de la cámara sobre la mesa (cm)")
+    g.add_argument("--cam-dist", type=float, help="distancia cámara-persona (cm)")
+    g.add_argument("--cam-angulo", type=float, default=45)
+    g.add_argument("--notas", default="", help="luz, libro... (sin nombres)")
+    g.add_argument("--prueba-min", type=float, default=0, help="escala el guion a N minutos (solo probar)")
+    g.add_argument("--out", default=str(ROOT / "data" / "exp02"))
     a = ap.parse_args()
+    a.pasos, a.etiquetas = (pasos_exp02(a.prueba_min) if a.guion == "exp02" else (G.PASOS, None))
     if a.guion:
         a.log = True
-        if a.calib > G.PASOS[0].segundos:
-            ap.error(f"--calib {a.calib:.0f} no cabe en el paso de calibración ({G.PASOS[0].segundos:.0f} s)")
+        if a.calib > a.pasos[0].segundos:
+            ap.error(f"--calib {a.calib:.0f} no cabe en el paso de calibración ({a.pasos[0].segundos:.0f} s)")
+    if a.guion == "exp02":
+        faltan = [f"--{k.replace('_', '-')}" for k in ("participante", "altura_persona", "cam_altura", "cam_dist")
+                  if getattr(a, k) is None]
+        if faltan:
+            ap.error(f"--guion exp02 necesita {', '.join(faltan)}")
+        if a.esperar_inicio:
+            ap.error("--guion exp02 no se combina con --esperar-inicio")
     return a
 
 
 def hud(img, est, d, thr, phone, infer_ms):
+    """Letrero para la demo: estado, motivo y d en letras grandes (solo dibujo, no toca la lógica)."""
     h, w = img.shape[:2]
     nombre = est.estado if est else "CALIBRANDO"
     col = COLORES.get(nombre, (255, 255, 255))
-    cv2.rectangle(img, (0, 0), (w, 64), (0, 0, 0), -1)
-    cv2.putText(img, nombre, (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.2, col, 3)
-    txt = f"d={d:.1f} thr={thr:.1f}  cel={phone:.2f}  {infer_ms:.0f} ms"
-    if est and est.motivo:
-        txt = f"{est.motivo} | " + txt
-    cv2.putText(img, txt, (10, 58), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (230, 230, 230), 1)
+    f = cv2.FONT_HERSHEY_SIMPLEX
+    esc = w / 640                                   # mismo tamaño relativo en VGA o en otra resolución
+    alto = int(118 * esc)
+    cv2.rectangle(img, (0, 0), (w, alto), (0, 0, 0), -1)
+    cv2.putText(img, nombre, (int(10 * esc), int(44 * esc)), f, 1.5 * esc, col, max(2, int(4 * esc)))
+    motivo = est.motivo if est and est.motivo else "-"
+    cv2.putText(img, motivo, (int(10 * esc), int(84 * esc)), f, 1.1 * esc, (255, 255, 255), max(2, int(3 * esc)))
+    cv2.putText(img, f"d={d:.1f} / {thr:.1f}", (int(w - 260 * esc), int(84 * esc)), f, 1.0 * esc,
+                (255, 255, 255), max(2, int(3 * esc)))
+    txt = f"cel={phone:.2f}  {infer_ms:.0f} ms"
+    cv2.putText(img, txt, (int(10 * esc), int(108 * esc)), f, 0.5 * esc, (200, 200, 200), 1)
 
 
 def latido(pipe, est, feats, t) -> str:
@@ -162,10 +192,10 @@ def latido(pipe, est, feats, t) -> str:
     return linea
 
 
-def paso_csv(t: float) -> str:
+def paso_csv(t: float, pasos=G.PASOS) -> str:
     """Paso del guion en el segundo t de la sesión, p. ej. '3_mirar_lado' ('' fuera del guion)."""
-    i = G.paso_en(t)
-    return "" if i is None else f"{i + 1}_{G.PASOS[i].corto}"
+    i = G.paso_en(t, pasos)
+    return "" if i is None else f"{i + 1}_{pasos[i].corto}"
 
 
 def main():
@@ -205,10 +235,26 @@ def main():
         log.writerow(["t", "estado", "motivo", "d", "thr", "celular", "libro", "pose_ms", "det_ms", "paso"])
         print(f"[log] {ruta_log}")
 
-    anuncia = G.Anunciador() if a.guion else None
+    grab, fin_por = None, "ctrl_c"
+    if a.guion == "exp02":
+        marcas = Marcas()
+        grab = GrabadorExp02(Path(a.out), ROOT, {
+            "modo": "guion_prueba" if a.prueba_min else "guion",
+            "altura_persona_cm": a.altura_persona,
+            "camara": {"altura_cm": a.cam_altura, "distancia_cm": a.cam_dist, "angulo_deg": a.cam_angulo,
+                       "dispositivo": {"dev": a.src}, "resolucion": list(cam.resolution)},
+            "backends": {"pose": a.backend, "pose_model": str(getattr(pose, "model_path", a.model)),
+                         "pose_input": pose.input_size, "pose_conf": a.conf, "kpt_thr": a.kpt_thr,
+                         "detector": a.det, "det_model": a.det_model or "yolo26_320 (por defecto)",
+                         "det_conf_min": 0.05, "det_esquema": "hilo, vistas alternadas"},
+            "umbrales": {"window": wp.__dict__, "calib_s": a.calib},
+            "fps_objetivo": a.fps, "notas": a.notas}, a.participante, a.sesion, a.pasos, a.etiquetas, marcas)
+        marcas.start()
+        print(f"[exp02] {grab.csv_path}\n[exp02] Enter = el OBSERVADOR ve que empieza (o termina) lo pedido")
+    anuncia = G.Anunciador(a.pasos) if a.guion else None
     registros = []                  # (t, estado, motivo) de cada mensaje publicado, para la tabla del guion
     if a.guion:
-        print("GUION: " + " / ".join(f"{p.corto} {p.segundos:.0f} s" for p in G.PASOS)
+        print("GUION: " + " / ".join(f"{p.corto} {p.segundos:.0f} s" for p in a.pasos)
               + (" (empieza al recibir 'inicio')" if not ses.activa else ""))
     print(f"Calibrando {a.calib:.0f} s: haz la tarea normal. q o Ctrl+C para salir.")
     period, t0 = 1.0 / a.fps, ses.t0 or time.time()
@@ -216,26 +262,48 @@ def main():
     lat_pose, lat_det = [], []
     t_latido = time.time()          # --headless solo imprime cambios de estado: latido cada 10 s
     edad, ts_vistos = [], set()   # edad = llegada del JPEG -> pose lista; ts_vistos: cuadros distintos
+    filtro = SoloNuevos()         # hueco del stream: no procesar el mismo cuadro otra vez (vivo.py)
+    repub = Republicador(3.0)     # hueco del stream: repetir el último estado cada > 3 s
     try:
         while not (a.duration and time.time() - t0 > a.duration):
             if anuncia and ses.activa:
                 anuncia(time.time() - ses.t0)
-                if time.time() - ses.t0 > G.total() + 1:
+                if time.time() - ses.t0 > G.total(a.pasos) + 1:
+                    fin_por = "guion"
                     break
             espera = next_t - time.time()
             if espera > 0:
                 if not a.headless:
                     if cv2.waitKey(max(1, int(espera * 1000))) & 0xFF == ord("q"):
+                        fin_por = "q"
                         break
                 else:
                     time.sleep(espera)
                 continue
             next_t = max(next_t + period, time.time())
 
+            if pub:
+                for cmd in pub.comandos():
+                    if ses.comando(cmd):
+                        print(f"[mqtt] control: {cmd}" + (f" (sesión {ses.sesion})" if cmd == "inicio" else ""))
+                        if cmd in ("inicio", "fin"):
+                            repub.olvidar()
+                        if cmd == "inicio":
+                            est, ultimo = None, None
+                            if anuncia:
+                                anuncia.reiniciar()
+                                registros.clear()
+
             frame, ts = cam.read()
             if frame is None:
                 print("[cam] sin cuadros")
+                fin_por = "camara"
                 break
+            if not filtro.nuevo(ts):
+                rep_est = repub.toca() if (pub and ses.activa) else None
+                if rep_est is not None:
+                    pub.publicar(rep_est, ses.sesion)
+                continue
             t1 = time.time()
             people = pose.infer(frame)
             lat_pose.append((time.time() - t1) * 1000)
@@ -252,30 +320,34 @@ def main():
                 ph_hit, bk_hit = hits_from_dets(dets, frame.shape, wp)
             phone = r.get("celular", 0.0)
 
-            if pub:
-                for cmd in pub.comandos():
-                    if ses.comando(cmd):
-                        print(f"[mqtt] control: {cmd}" + (f" (sesión {ses.sesion})" if cmd == "inicio" else ""))
-                        if cmd == "inicio":
-                            est, ultimo = None, None
-                            if anuncia:
-                                anuncia.reiniciar()
-                                registros.clear()
             nuevo = ses.push(ts - ses.t0, feats, ph_hit, bk_hit)
+            if grab:
+                if not ses.activa:                     # llegó "fin" por MQTT
+                    fin_por = "mqtt_fin"
+                    break
+                grab.fila(ts, ses.t0, frame.shape, feats, person, dets, ph_hit, bk_hit, lat_pose[-1],
+                          lat_det[-1] if lat_det else 0.0, (time.time() - hilo.t_res) if hilo and hilo.t_res else None,
+                          nuevo, ses.pipe.en_pausa)
             if nuevo is not None and pub:
                 pub.publicar(nuevo, ses.sesion)
+                repub.ventana(nuevo)
+            elif pub and ses.activa:
+                rep_est = repub.toca()
+                if rep_est is not None:
+                    pub.publicar(rep_est, ses.sesion)
             if nuevo is not None:
                 est, d, thr = nuevo, nuevo.d, nuevo.thr
                 registros.append((nuevo.t, nuevo.estado, nuevo.motivo))
                 if nuevo.clave != ultimo:
                     marca = "  <- detección" if nuevo.estado in DETECCION else ""
-                    print(f"[{nuevo.t:6.1f}s] {nuevo.estado:12s} {nuevo.motivo or '':14s} d={d:.1f} thr={thr:.1f}{marca}")
+                    if not grab:          # exp02: quien marca con Enter no debe ver los estados
+                        print(f"[{nuevo.t:6.1f}s] {nuevo.estado:12s} {nuevo.motivo or '':14s} d={d:.1f} thr={thr:.1f}{marca}")
                     ultimo = nuevo.clave
                 if log:
                     log.writerow([f"{nuevo.t:.1f}", nuevo.estado, nuevo.motivo, d, thr,
                                   f"{phone:.2f}", f"{r.get('libro', 0):.2f}",
                                   f"{lat_pose[-1]:.0f}", f"{lat_det[-1]:.0f}" if lat_det else "",
-                                  paso_csv(nuevo.t) if a.guion else ""])
+                                  paso_csv(nuevo.t, a.pasos) if a.guion else ""])
 
             if time.time() - t_latido >= 10:
                 t_latido = time.time()
@@ -292,9 +364,20 @@ def main():
                     streamer.publish(vis)
                 if not a.headless:
                     cv2.imshow("Mascota - estado (q para salir)", vis)
+        else:
+            fin_por = "duracion"
     except KeyboardInterrupt:
         pass
+    except Exception:
+        fin_por = "error"
+        raise
     finally:
+        if grab:
+            grab.cerrar(fin_por, {
+                "cuadros_repetidos_saltados": filtro.repetidos, "reconexiones": getattr(cam, "reconnects", 0),
+                "detector_errores": hilo.errores if hilo else None,
+                "ms": {n: {"p50": round(float(np.percentile(x, 50)), 1), "p95": round(float(np.percentile(x, 95)), 1)}
+                       for n, x in (("pose", lat_pose), ("detector", lat_det), ("edad_cuadro", edad)) if x}})
         if hilo:
             hilo.cerrar()
         if pub:
@@ -306,7 +389,7 @@ def main():
         if not a.headless:
             cv2.destroyAllWindows()
         if a.guion and registros:
-            txt = G.tabla(G.resumen(registros))
+            txt = G.tabla(G.resumen(registros, a.pasos))
             print("\nRESUMEN DEL GUION (segundos desde el inicio de cada paso)\n" + txt)
             if log:
                 fh.close()
@@ -315,8 +398,9 @@ def main():
                 print(f"[log] {ruta_txt}")
         dur = time.time() - t0
         if lat_pose and dur > 0:
-            # Si el stream se atasca, read() repite el último cuadro: "nuevos" < ciclos y la edad sube.
+            # Si el stream se atasca, read() repite el último cuadro: ya no se procesa (SoloNuevos).
             print(f"ciclo: {len(lat_pose) / dur:.2f} fps ({len(lat_pose)} ciclos, {len(ts_vistos)} cuadros nuevos, "
+                  f"{filtro.repetidos} repetidos sin procesar, {repub.veces} estados repetidos por MQTT, "
                   f"{getattr(cam, 'reconnects', 0)} reconexiones)")
         for nombre, xs in (("pose", lat_pose), ("detector", lat_det), ("edad del cuadro", edad)):
             if xs:

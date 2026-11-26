@@ -8,7 +8,7 @@ rasgos y detector dos veces por cuadro: tal cual y reparado. Imprime las diferen
 Los puntos: guiones oscuros de 1 fila en columnas fijas, cada 16 filas (y % 16 == 7).
 Las columnas se aprenden de los propios cuadros (las que repiten el patrón).
 
-    python3 scripts/test_puntos.py --n 40 --url http://192.168.4.1/capture
+    python3 scripts/test_puntos.py --n 40 --url http://192.168.50.10/capture
 """
 from __future__ import annotations
 
@@ -107,7 +107,7 @@ def mediana(v):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--url", default="http://192.168.4.1/capture")
+    ap.add_argument("--url", default="http://192.168.50.10/capture")
     ap.add_argument("--n", type=int, default=40)
     ap.add_argument("--periodo", type=float, default=2.0, help="segundos entre capturas")
     ap.add_argument("--det", default="onnx", help="onnx o no")

@@ -276,3 +276,96 @@
 ## 16 nov 2026 (noche) — modo `--guion` y broker en la mp1
 - `mascota_vivo.py --guion`: guion fijo de 380 s (leer 100 calib / leer 60 / mirar a un lado 50 / leer 40 / celular 30 / leer 30 / salir 30 / leer 40), en `src/mascota_vision/guion.py`. Anuncia cada paso y avisa 5 s antes del siguiente; columna `paso` en el CSV (vacía sin guion); termina sola; tabla por paso con la secuencia publicada, 1.ª transición (contra el estado vigente al empezar el paso) y segundos hasta el estado esperado; se guarda como `*_guion.txt`. Con `--esperar-inicio` el guion arranca al recibir `inicio`. `--calib` debe ser ≤ 100 s. 4 pruebas nuevas (115 pasan).
 - Broker: Mosquitto en la mp1 (`board/mosquitto_mascota.conf`: listener 1883 0.0.0.0, anónimo, sin persistencia). Instalación pendiente de confirmar.
+
+## 22 nov 2026 — la mp1 como punto de acceso (`mascota-red`)
+- **Corrección: la ESP32-CAM usa el conector IPEX, no la antena de PCB.** La nota del 15 nov ("antena de PCB, no se mueve la resistencia de 0 Ω") estaba mal: el RSSI cambió con cada antena externa (GPS −82 → −57/−70; 2.4 GHz −41/−60 visto por la mp1), así que el IPEX es el que está en uso. Hoy lleva una antena de 2.4 GHz.
+- **La antena de 2.4 GHz mejoró el RSSI, pero el canal 6 está lleno.** Línea base con el SoftAP de la cámara (canal 6): la mp1 ve −41/−60 dBm (antes −67/−70), y aun así `measure_stream` 5 min dio **4.34 fps y 4 huecos > 2 s** (máx. 4.5 s); el 16 nov habían salido 4.97 fps y 0 huecos. En el escaneo de la mp1 el canal 6 tiene **7 redes** (incluido el módem IZZI-291E a −76), el 9 tiene 5 (la más fuerte a −61) y el 1 tiene una sola (−81). Los huecos se deben a la interferencia, no a la señal.
+- **El ESP32 del cuerpo traía otro programa** (CAN con MCP2515: `ERROR iniciando MCP2515` en bucle, a otra velocidad del serie). Se regrabó con `robot_lector`. Hay 4 placas iguales compradas juntas → **etiquetar las placas** (cuerpo, repuestos, otros proyectos).
+- **Topología nueva:** la mp1 es el AP (`hostapd` 2.10, que ya venía instalado; brcmfmac soporta AP). SSID `mascota-red`, WPA2-CCMP, 802.11n, 192.168.50.1/24, servidor DHCP de systemd-networkd con fijas **cámara .10** (3c:8a:1f:c2:38:a0) y **cuerpo .11** (80:f3:da:53:f4:40). El broker queda en 192.168.50.1. Archivos y script de ida y vuelta en `vision_mascota/board/red_ap/` (`red_ap.sh instalar|activar|regresar|estado`); la clave está en `clave_red.secret` (no se sube). `40-wlan0-ap.network` usa `WLANInterfaceType=ap`: solo aplica con hostapd encendido; con wpa_supplicant vuelven a valer los `.network` de `mascota-cam`, sin borrar nada.
+  - La cámara se pasó a modo estación **por OTA desde la mp1** (`espota.py`, puerto 3232), sin USB ni RST. Respaldo del SoftAP (`.bin` y `secrets.h`) en `firmware_sentidos/respaldo_red/` (no se sube). El `AP_PASS` del `secrets.h` de la cámara **sí** es la clave real (comprobada contra el PSK de la mp1); la nota del 19 nov estaba mal.
+  - Lecciones: networkd no lee un `.network` nuevo sin `networkctl reload` (`daemon-reload` no basta); un `.network` con permisos 600 no lo puede leer networkd (corre como `systemd-network`); `hostapd -t` no valida la configuración (solo agrega marcas de tiempo); `iw dev wlan0 scan` se colgó con wpa_supplicant activo (usar `wpa_cli scan`); **brcmfmac en modo AP no reporta la señal por cliente** (`station dump` sin `signal:`, `hostapd_cli` con `signal=0`), así que el RSSI se toma de cada cliente (`/status` de la cámara, el serie del cuerpo).
+  - El reloj de la mp1 está en 17 nov (no tiene NTP sin internet): las fechas de sus logs y respaldos no son confiables.
+- **Medición antes/después (5 min cada una, `measure_stream` desde la mp1 + `prueba_cuerpo.sh 1`; detalle en `vision_mascota/board/red_ap/mediciones.md`):**
+
+  | | Línea base (SoftAP cámara, canal 6) | (a) AP mp1, canal 1 | (b) AP mp1, canal 6 |
+  |---|---|---|---|
+  | fps (tope 5) | 4.34 | **4.51** | 4.42 |
+  | p95 del intervalo | 386 ms | 318 ms | **253 ms** |
+  | Huecos > 2 s (máx.) | 4 (4.47 s) | **2 (4.38 s)** | 3 (4.68 s) |
+  | RSSI cámara ↔ mp1 | −56/−64 | −58/−52 | −57/−58 |
+  | Cuerpo | 6/6, 0 cortes | 6/6, 0 cortes | 6/6, 0 cortes |
+
+  **Decisión: la mp1 se queda como AP, en el canal 1.** No es peor que el SoftAP; el canal 1 tuvo la mitad de huecos. Los huecos de ~4.5 s salen igual con cualquier canal y topología, sin reconexión del stream → la causa probable es la cámara (captura o TCP), no el radio: **pendiente** diagnosticarlos con el serie de la cámara o con contadores en `/status`.
+- **Para regresar al SoftAP, el orden importa:** (1) con el AP de la mp1 aún encendido, grabar por OTA el respaldo SoftAP en la cámara (`red_ap.sh camara-softap`); (2) `red_ap.sh regresar`; (3) grabar el cuerpo por USB con `respaldo_red/cuerpo_mascota-cam`. Al revés, la cámara queda buscando `mascota-red` y solo se recupera por USB con RST. `regresar` revisa `/status` y se niega si la cámara sigue en modo estación (`FORZAR=1` lo salta). Lista de arranque en `vision_mascota/board/ARRANQUE.md`; incluye `ssh mp1c "date -s @$(date +%s)"` antes de cada sesión, porque la mp1 no tiene NTP.
+- **Corrección de un error (no cambia umbrales ni `states.py`): cuadros repetidos durante los huecos del stream.** En un hueco (~4.5 s), `LatestFrameCamera.read()` devuelve el mismo cuadro con el mismo `ts`, y `mascota_vivo` lo procesaba en cada ciclo (~9 veces): la ventana de 10 s lo contaba ~9 veces, cerca del 45 % de sus cuadros. Simulado: un solo cuadro con celular antes del hueco subía `phone_frac` de 0.08 a **0.45** (regla: 0.20 → NO_LEYENDO/celular falso); uno sin cara bajaba la presencia de 0.92 a **0.55** (regla: 0.5). El replay con el que se ajustaron los umbrales nunca tuvo cuadros repetidos, así que el vivo no se comportaba como lo medido.
+  - (a) `vivo.SoloNuevos`: un cuadro con el mismo `ts` que el anterior no se procesa; los cuadros que no llegan quedan fuera del denominador de la ventana.
+  - (b) `vivo.Republicador`: si pasan > 3 s sin ventana nueva, se vuelve a publicar el último estado (con el `ts` de envío). Antes, el silencio por MQTT podía llegar a ~6.5 s (2 s de salto + 4.5 s de hueco), más que los 6 s tras los que el cuerpo cuenta "sin sesión". Se olvida con `fin`/`inicio`.
+  - Los comandos de control se leen antes del cuadro, para que se atiendan aunque el cuadro sea repetido. El resumen final imprime "repetidos sin procesar" y "estados repetidos por MQTT".
+  - Probado: 5 pruebas nuevas (`tests/test_vivo.py`; **124 pasan**); en la PC con un stream falso que se calla 4.5 s, 9 repetidos sin procesar; en la mp1 con el broker real, el silencio máximo entre mensajes bajó a **3.5 s** (1 estado repetido). Copiado a la mp1 (md5 igual).
+- **Huecos del stream: causa medida (22 nov, firmware de diagnóstico por OTA).** `/status` cuenta los `fb_get` NULL o > 1 s y los envíos (`httpd_resp_send_chunk`) > 1 s, con su `millis()`. `measure_stream` de 5 min desde la mp1: 4.56 fps, 25 huecos > 1 s (1.2–2.0 s; ninguno > 2 s esta vez), 0 reconexiones. **Cámara: `fb_get` máx. 1 ms, 0 NULL, 0 lentos; 25 envíos lentos (máx. 1.87 s).** Los 8 envíos lentos con hora guardada empiezan 0.0–0.2 s después de un hueco de la mp1. **No es la captura: el cuadro está listo y el envío TCP se bloquea.** Por eso no se probó xclk 16 MHz (el binario quedó compilado, sin usar).
+  - Hipótesis (no probada): pérdida de un paquete en el Wi-Fi y retransmisión por tiempo (RTO) de lwIP. Con el búfer de envío de Arduino (~4 segmentos) no llegan 3 ACK duplicados para la retransmisión rápida, así que se espera el RTO (~1–1.5 s); dos pérdidas seguidas lo duplican (~4.5 s, los huecos largos de antes).
+  - **Decisión: se queda como limitación conocida.** La corrección de cuadros repetidos (`SoloNuevos` + `Republicador`) ya protege a la visión y al cuerpo. El firmware de diagnóstico se queda en la cámara (solo agrega campos a `/status`). Si un día molesta: bajar el tamaño del cuadro (calidad JPEG) o recompilar lwIP con más búfer de envío (no se puede con el core de Arduino precompilado).
+- **Arranque: `roottimeout=30 init_fatal_sh=1` en el `APPEND` de `extlinux.conf` (22 nov, aprobado por Bruno).** El initrd espera la SD hasta 30 s (antes 5 s) y, si no aparece, deja un shell en la consola en vez de quedarse mudo. 5 reinicios grabando la consola: los 5 OK (SD a 2.5–4.1 s, hostapd a ~14 s de Linux, clientes y MQTT solos).
+
+- **2026-11-23 — split.json:** ajuste = P01–P05, prueba = P06–P07 (antes prueba = P05–P06). Las sesiones con la cámara del robot se nombran `--sesion robot`. `record_exp02.py --headless` ya permite guion (pasos anunciados en terminal).
+
+**23 nov 2026 (noche): primeras sesiones con la cámara del robot (P03 y P04, `_robot`) — solo diagnóstico, umbrales sin cambio**
+- Copiadas por `mp1c` (md5 iguales) y agregadas a `ajuste` (6 sesiones: 4 webcam + 2 robot). 10/10 pasos, 1.35 / 1.34 fps, cómputo p50 ~580 ms / p95 ~1.14 s (dos vistas del detector en serie, en CPU). P04: 2 huecos (4.2 y 2.7 s, en lectura). El último renglón de P04 está cortado (faltan puntos clave de 1 cuadro y 1 cuadro entero): compatible con apagar la placa sin `sync`. No afecta.
+- **1.35 fps (simulado submuestreando las 4 sesiones webcam, 5 sorteos c/u, `motion_head` recalculado de forma aproximada):** P02–P04 casi igual (±1–3.5 s, ±1 falsa alarma). **P01 inestable:** umbral d 8.7 → 6.2–17.5 y en 2 de 5 sorteos se pierden `mirando_fuera` y `sin_libro`. No es lo que corre el robot (pose a 2 fps, detector alternado en un hilo).
+- **Replay con los umbrales actuales:** celular 12.3 / 10.3 s; ausente 11.2 / 12.5 s; mirando_fuera no / no; sin_libro no / no. Falsas 3 + 1 = 2.8 cada 10 min (14.2 min). Cumplen RNF-01: 0 de 8.
+- **`mirando_fuera` se pierde por `book_ok`:** con la cámara del robot el libro plano se ve (book_frac 0.2–1.0 mientras voltean) y la regla congela la anomalía. Contraprueba con `--book-ok 0`: 19.5 / 23.7 s, pero falsas 3 → 6 (P03) y 1 → 2 (P04). Quitarla sola no es la solución.
+- **`book_frac` no separa por ventana:** con el libro ya fuera (t ≥ 13 s) es 0.00 con ambos umbrales, pero leyendo también llega a 0 (ventanas en 0: P03 16 % / P04 38 % con 0.10; 2 % / 18 % con 0.05). Rachas leyendo sin libro: P04 hasta 70 s (0.10) y 36 s (0.05). `--book-rule`: detecta 1 de 2 (28.5 s) y sube falsas a 4 y 5.
+- **Celular más chico con el OV5640:** área p50 0.022 / 0.025 (webcam 0.03–0.06); 10 de 27 y 2 de 20 cajas caen bajo el piso de 2 %. Falso celular de área 0.051 en P03 (mismo lugar que el libro sobre la mesa, 6 cuadros).
+- **Retraso humano:** el celular aparece a los 6.4 / 7.3 s; cara visible hasta 5.0 / 4.2 s en `ausente`; P03 quita el libro a los 11.8 s. Parte de la latencia y 2 de 4 falsas (arrastradas de P03 y P04) vienen de ahí o de salir tarde del estado.
+
+**25 nov 2026: DEFINICIÓN DE LATENCIA Y FALSA ALARMA (fija antes de abrir la prueba P06–P07)**
+
+Implementada en `src/mascota_vision/latencia.py`. Después de abrir la prueba no se cambia; si hubiera que cambiarla, se reportan los dos resultados.
+
+- **Detección** = primera ventana publicada en DUDA o NO_LEYENDO (§4), con cualquier motivo; se reporta aparte si el motivo no es el esperado. Se busca hasta el anuncio del paso siguiente; si no llega, «no» (no cumple).
+- **L_anuncio** = t(detección) − t(anuncio). *Anuncio* = primer cuadro del paso en el CSV (en cuanto el guion lo imprime; `t_paso` ≈ 0). Incluye lo que tarda la persona en obedecer.
+- **L_obs** = t(detección) − t(inicio observable). *Inicio observable* = el momento en que una persona que mira ve que el evento ya empezó:
+
+| Evento | El observador presiona Enter cuando… | Fin observable (siguiente paso de lectura): Enter cuando… |
+|---|---|---|
+| celular | el celular está en la mano y a la vista de la cámara | el celular ya no está en la mano |
+| mirando_fuera | la cara dejó de apuntar al libro | la cara vuelve a apuntar al libro |
+| ausente | la cabeza salió por completo del encuadre (o la persona ya está de pie y alejándose) | la persona está sentada con la cara en cuadro |
+| sin_libro | el libro está cerrado y fuera del lugar de lectura | el libro está abierto frente a la persona |
+
+- **Cómo se marca (prueba):** `mascota_vivo.py --guion exp02`; un **observador que no es el participante** presiona Enter en la terminal. Cuenta la **primera** marca dentro del paso. Queda en el JSON (`marcas`) y en la columna `marca`. *(Agregado el 25 nov, antes de abrir la prueba:)* `x` + Enter anula las marcas anteriores de ese paso (se adelantó), y una línea que empieza con `#` es nota, no marca. Protocolo para leer antes de cada sesión: `contexto_2/protocolo_observador.md`. El observador no ve los estados que publica el sistema mientras marca (el visor `--stream` apagado y sin mirar las líneas de estado). Su error esperado es < 1 s.
+- **Reglas de borde:** (1) sin marca, o marca a más de 20 s del anuncio → cuenta el **anuncio** (lo más estricto). (2) Detectar hasta 2 s antes de la marca vale 0 s; antes de eso es «ya» (venía en alarma) y **no cumple**. (3) Un evento que el participante no hizo se descarta solo si se anota **antes** de ver los resultados, y se reporta. (4) Vale la primera sesión completa de cada participante; una interrumpida se aparta con su razón.
+- **Sesiones sin marcas (hasta el 23 nov, solo AJUSTE):** el inicio se estima con reglas fijas sobre señales crudas (sin cara ≥ 3 s; primer celular ≥ 0.10; cabeza > 3 MAD durante ≥ 2 s; último libro ≥ 0.05). Usan los mismos sensores que el sistema, así que son **optimistas**: sirven para diagnosticar, no para reportar RNF-01. Nunca se usan en sesiones grabadas con la herramienta de marcas.
+- **Falsa alarma (RNF-02):** episodio de DUDA/NO_LEYENDO que toca lectura fuera de la gracia de 12 s; las arrastradas cuentan. *FA_anuncio*: gracia desde el anuncio de volver a leer. *FA_obs*: gracia desde el fin observable, y lo previo no es lectura real. Se divide entre los minutos de lectura que quedan.
+- **Cuál decide:** RNF-01 dice "detectar **que dejó de leer** en < 10/20 s" y RNF-02 "lectura **real**"; ambos se juzgan con **L_obs y FA_obs**, y **siempre se reportan al lado L_anuncio y FA_anuncio**. ~~Pendiente: que Bruno lo confirme~~ **Confirmado por Bruno el 26 nov 2026:** deciden L_obs y FA_obs, siempre reportadas al lado de L_anuncio y FA_anuncio. **Aprobadas el 26 nov** las reglas `x` (anula las marcas del paso) y `#` (nota) del observador.
+
+**25 nov 2026: propuestas con P03 y P04 robot (solo replay; nada activo)**
+- `src/mascota_vision/propuestas.py` (variantes), `scripts/propuestas_exp02.py` (reporte), `scripts/propuestas_p01_p05.sh FECHA` (copia por `mp1c`, valida, agrega a `ajuste` y vuelve a correr). La variante «actual» reproduce el sistema ventana por ventana en las 6 sesiones. `evaluacion.replay` ganó `fabrica`/`hits` opcionales; umbrales y `states.py` sin cambio.
+- FA = por cada 10 min, por anuncio / observable (n por anuncio). RNF-01 por anuncio / observable.
+
+| Variante | Robot P03+P04: RNF-01 | Robot: FA | Webcam: RNF-01 | Webcam: FA |
+|---|---|---|---|---|
+| actual | 0 / 4 de 8 | 2.8 / 1.5 (4) | 1 / 7 de 16 | 1.4 / 1.1 (4) |
+| A0 sin `book_ok` (referencia) | 2 / 7 | 5.6 / 4.5 (8) | 3 / 8 | 4.2 / 4.0 (12) |
+| A1 libro no tolera cabeza levantada > 2σ | 2 / 6 | 3.5 / 2.2 (5) | 1 / 7 | 1.7 / 1.5 (5) |
+| A2 tope de 8 s al libro | 0 / 4 | 4.9 / 3.7 (7) | 1 / 6 | 3.1 / 2.9 (9) |
+| A3 solo tolera libro levantado | 2 / 7 | 5.6 / 4.5 (8) | 2 / 7 | 2.4 / 2.2 (7) |
+| B piso 1.5 / 1.2 / 1.0 % (iguales) | 0 / 4 | 2.8 / 1.5 (4) | 1 / 7 | 1.7 / 1.5 (5) |
+| B piso 1.2 % y techo 4.5 % | 0 / 4 | 2.8 / 1.5 (4) | 0 / 6 | 1.7 / 1.5 (5) |
+| C1 umbrales de salida (0.6 / 0.15) | 0 / 4 | 2.8 / 1.5 (4) | 1 / 7 | 1.4 / 1.1 (4) |
+| C2 salida con 4 s limpios | 0 / 4 | 2.1 / 1.5 (3) | 1 / 7 | 1.4 / 1.1 (4) |
+| C3 `n_exit` 1 | 0 / 4 | 2.1 / 0.7 (3) | 1 / 7 | 1.4 / 1.1 (4) |
+| **C2 + C3** | 0 / 4 | **1.4 / 0.7 (2)** | 1 / 7 | 1.4 / 1.1 (4) |
+| A1 + C2 + C3 | 1 / 6 | 2.8 / 2.2 (4) | 1 / 7 | 1.7 / 1.5 (5) |
+
+- **Lectura honesta:** con 2 sesiones, 1 falsa alarma de diferencia es ruido, y las variantes se diseñaron mirando esas mismas sesiones. Deciden P01 y P05. Ninguna A baja falsas: recuperan `mirando_fuera` a costa de alarmas, porque P03 lee con d > umbral el 21 % del tiempo (el problema de fondo es la línea base, no `book_ok`). El piso de área no cambia nada en el robot (el celular ya llega a `phone_frac` 0.2) y en webcam agrega 1 falsa (P03, celular en la mesa): **no hay razón para bajarlo todavía**. Riesgos: C2 acorta el celular sostenido en P01 webcam (43 → 29 % del paso) y en P04 robot (67 → 60 %); C3 quita la protección contra parpadeo (en estas sesiones no subió el número de cambios de estado).
+
+**25 nov 2026: `mascota_vivo --guion exp02` probado en la laptop (stream falso con los cuadros de P01, 700 s en tiempo real, hueco de 4.5 s)**
+- 1392 filas, 1.99 fps, `fin_por: guion`, 10/10 pasos, 3 marcas guardadas, 0 reconexiones. Replay de su CSV contra lo publicado en vivo: 347 de 347 ventanas con el mismo estado y motivo (2 cierran un cuadro antes, por redondear `t` a ms); los hits coinciden en todas las filas (columna `dets`). Con Ctrl+C queda `interrumpida: true` y el archivo completo (`fsync`). El `--guion` de 380 s sigue igual.
+- **Repetida el 25 nov, noche** (los archivos de la primera se perdieron al limpiarse el scratchpad): ciclo **1.99 fps** (1391 filas), **9 cuadros repetidos sin procesar** (= el hueco de 4.5 s del stream × 2 fps), 0 reconexiones, `fin_por: guion`. Replay del CSV contra lo publicado en vivo: **347/347 ventanas (100 %) con el mismo estado y motivo**; 2 ventanas cierran 0.58 s (un cuadro) antes en el replay porque el `t` del CSV va redondeado a ms y ese cuadro cae justo en el borde del salto de 2 s; 4 más difieren 0.05 s por el redondeo a 0.1 s del log en vivo. Laptop: pose p50 2 ms, detector p50 17 ms, edad del cuadro p95 194 ms.
+- En `exp02` la terminal no imprime los estados durante la sesión (el observador marca ahí). **Falta la cámara real y la mp1:** solo ahí se sabe si llega a 2 fps con el detector a ~300 ms por vista.
+
+**26 nov 2026: calendario y reglas fijas (Bruno)**
+- Calendario: P01 y P05 robot se graban el jueves 26; **umbrales de visión congelados el sábado 28 a las 14:00** (commit con etiqueta `vision-congelada`); integración el sábado y el domingo; **P06 y P07 el lunes 30**.
+- **Regla de decisión de las propuestas (fija antes de ver P01/P05 robot):** una variante se acepta si (1) las falsas alarmas observables del robot quedan ≤ 1.5 cada 10 min, (2) no empeora la webcam (ni falsas ni RNF-01), (3) no aumenta el parpadeo y (4) el % del paso celular en alarma no baja más de 10 puntos. Entre las que pasen gana la de más RNF-01 observable; si empatan, la más simple.
+- **Nuevo requisito: detector de libro y celular en la NPU**, con plazo el viernes 27 a las 20:00. Validación contra la CPU sobre los mismos cuadros: se acepta si la decisión de celular (`phone_frac` ≥ 0.20) y la de libro (`book_frac` ≥ 0.2) coinciden en ≥ 95 % de las ventanas, sin ventanas falsas de celular en lectura. Solo se puede reajustar `phone_conf`/`book_conf`, nunca los umbrales de estados. Si no queda validado, se queda en la CPU y se anota por qué.

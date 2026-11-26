@@ -170,7 +170,7 @@ def main():
     if not a.headless and not has_display:
         sys.exit("No hay pantalla: el guion necesita ventana (o usa --headless --libre)")
     if a.headless and not a.libre:
-        sys.exit("--headless solo con --libre (el participante necesita ver el guion)")
+        print("[exp02] --headless con guion: los pasos se anuncian en la terminal (sin teclas ni pausa)")
 
     src = resolve_source(a.src)
     cam_info = next((c for c in list_cameras() if c["dev"] == src), {"dev": src})

@@ -108,13 +108,6 @@ def test_sesion_rechaza(monkeypatch, sin_camara, s):
     assert "--sesion" in str(e.value.code)
 
 
-def test_headless_requiere_libre(monkeypatch, sin_camara):
-    monkeypatch.setattr(sys, "argv", _argv("P01", "--headless"))
-    with pytest.raises(SystemExit) as e:
-        REC.main()
-    assert "--libre" in str(e.value.code)
-
-
 def test_participante_obligatorio(monkeypatch, sin_camara):
     monkeypatch.setattr(sys, "argv", ["record_exp02.py", "--sesion", "guion"])
     with pytest.raises(SystemExit) as e:

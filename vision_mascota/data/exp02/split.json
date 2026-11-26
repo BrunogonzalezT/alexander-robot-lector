@@ -1,20 +1,34 @@
 {
   "experimento": "exp02",
-  "decidido": "2026-11-12 (Bruno)",
+  "decidido": "2026-11-12 (Bruno); actualizado 2026-11-23: ajuste P01–P05, prueba P06–P07",
   "regla": "Umbrales y tiempos se ajustan SOLO con 'ajuste'. 'prueba' se mide una vez, con el código en commit, para RNF-01/RNF-02.",
+  "ajuste_participantes": [
+    "P01",
+    "P02",
+    "P03",
+    "P04",
+    "P05"
+  ],
+  "ajuste_nota": "Sesiones '_guion' = webcam USB en la laptop (2.0 fps). Sesiones '_robot' = ESP32-CAM OV5640 en la mp1 (~1.35 fps). Faltan P01 y P05 robot.",
   "ajuste": [
     "20261109_P01_guion",
     "20261109_P02_guion",
     "20261111_P03_guion",
-    "20261111_P04_guion"
+    "20261111_P04_guion",
+    "20261123_P03_robot",
+    "20261123_P04_robot"
   ],
   "prueba": {
-    "participantes": ["P05", "P06"],
+    "participantes": [
+      "P06",
+      "P07"
+    ],
     "sesiones": [],
     "nota": "Pendientes de grabar con la cámara del robot (ESP32-CAM OV5640)."
   },
   "fuera": {
     "20261108_P01_guion": "intento cortado a los 113 s",
-    "*prueba*": "pruebas de record_exp02"
+    "*prueba*": "pruebas de record_exp02",
+    "descartadas/20261123_P04_robot": "primer intento de P04, Ctrl+C a los 2 cuadros; solo en la mp1 (data/exp02/descartadas/)"
   }
 }
