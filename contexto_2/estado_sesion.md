@@ -1,3 +1,64 @@
+# Actualización (28 nov 2026, ~20:40) — NPU no pasa; congelamiento
+- **YOLO26 `.nb` (Developer Cloud, ~92 % NPU):** motor NPU, 26 ms por inferencia, 64/136 ms por cuadro (CPU 240/490). Celular 99.7 % de ventanas iguales, 0 falsas; **libro 56 %** (69.7 % con `book_conf` 0.05) → **no pasa, el detector se queda en la CPU.** Antes se corrigió un error de entrada NCHW no contigua (0 detecciones en la 1ª corrida).
+- `vision-congelada`: pruebas, commit con etiqueta, mp1 = laptop (md5), `/home/root/npu_prueba/` borrado. Detalle en `decisiones_vision.md`.
+- **Pendiente antes del lunes:** corrida de 3 min con la cámara real presionando Enter ×3 y `# prueba` (`--sesion marcas`) y revisar el JSON y la columna `marca`.
+
+# Actualización (28 nov 2026, ~17:00) — cámara real y stream
+- 3 min con la cámara real: 1.79 fps (40 repetidos = huecos del stream), detector p95 259 ms, edad p95 239 ms; CSV completo, replay = vivo 88/88. Marcas: Bruno no presionó; **pendiente la corrida de 3 min presionando Enter ×3 y `# prueba`.**
+- Stream con el robot montado: 4.87 fps, 0 huecos > 2 s, RSSI −45/−50 (mejor que el 22 nov). Los huecos son envíos TCP lentos (limitación conocida); repetidos 11 % ≈ P04/P05 (15/14 %).
+
+# Actualización (28 nov 2026, 16:45) — V9 con estados publicados en vivo; nuevo calendario
+- **Calendario nuevo (Bruno):** 3 min con la cámara real ahora; Developer Cloud después; **límite NPU 18:30**; `vision-congelada` en cuanto se decida (~19:00).
+- **V9 mide lo publicado en vivo** en las sesiones de `mascota_vivo` (P06, P07); el replay solo comprueba (columna «Replay = vivo», %). `record_exp02` sigue con replay. Sesión de la mp1 del 27 nov: 87/87. 171 pruebas pasan. Anotado en `decisiones_vision.md`.
+- Pendiente antes de congelar: resultado de los 3 min con cámara real, `.nb` (o detector en CPU con el porqué), pruebas, commit + etiqueta, copiar a la mp1 lo que difiera (con respaldo y md5), borrar `/home/root/npu_prueba/`.
+
+# Actualización (27 nov 2026, noche) — montaje fijo, dashboard deshabilitado, mascota_vivo probado en la mp1
+- **Confirmado (Bruno):** la regla decide si una variante reemplaza a la actual; se queda la actual; RNF-02 es un riesgo anotado. **Montaje fijo P06–P07:** 50 cm con cinta, 15 cm de altura, 45°, celular a la vista (en `comandos_P06_P07.md`, `protocolo_observador.md` y `decisiones_vision.md`). P05: 55 cm y celular no detectado, anotado.
+- **dashboard.service deshabilitado** (autorizado): CPU libre 74 → 97 %, weston ya no se reinicia. Revertir: `systemctl enable --now dashboard.service` (copia y nota en `/home/root/respaldo_dashboard_20261127/`).
+- **`mascota_vivo --guion exp02` funciona en la mp1** (stream falso local): 1.95 fps, edad p95 230 ms, detector p95 247 ms, 9 repetidos, marcas guardadas. **Falta la cámara real: sáb 28 a las 9:00.** Plan B del lunes, si falla: `record_exp02` con solo L_anuncio/FA_anuncio (ya anotado).
+- **V9:** herramienta, fps, cámara (distancia/altura/ángulo) por sesión y nota fija de condiciones (ajuste del robot con `record_exp02` a 1.35 fps; prueba con `mascota_vivo` a 2 fps). Replay con la misma calibración que corrió en vivo (mínimo de 90 cuadros, no 100). 169 pruebas pasan.
+- `scripts/stream_falso.py` ahora vive en el repo (el scratchpad se borra solo).
+- **Sábado 28:**
+  1. 9:00: 3 min con la cámara real.
+  2. Developer Cloud, y `validar_npu.sh` antes de las 13:00.
+  3. Si pasa, copiar `detector.py` y el `.nb` (autorizado, con respaldo y md5).
+  4. 14:00: pruebas, `decisiones_vision.md` y commit con la etiqueta `vision-congelada`.
+  5. Copiar a la mp1 los archivos del commit que difieran, con md5.
+  6. Borrar `/home/root/npu_prueba/` y confirmar.
+
+# Actualización (27 nov 2026, noche) — P05 dentro, no cambia ningún umbral, plan B del detector rechazado
+- **P05:** `20261126_P05_robot` (`record_exp02`, 1.345 fps, 10/10 pasos, `fin_por: guion`, sin marcas) copiada y en `ajuste`. P01 robot no se graba.
+- **Propuestas con P03 + P04 + P05 robot:** ninguna pasa la regla, así que **se queda la actual y no cambia ningún valor por defecto**. Ojo: la actual da FA_obs 1.515 en el robot; **RNF-02 (< 1) en riesgo para el lunes.** Detalle en `decisiones_vision.md` (27 nov).
+- **Detector en la NPU:**
+  - Plan B (SSD) **rechazado**: libro 66.6 % de ventanas iguales.
+  - `scripts/validar_npu.sh <archivo.nb>` probado de punta a punta (~15 min).
+  - **Plan A:** Bruno sube el YOLO26 a la Developer Cloud el 28 por la mañana (`vision_mascota/board/NPU_DEVELOPER_CLOUD.md`). Riesgo: pesos por canal y capas de atención, así que puede caer en la GPU.
+  - **Límite: sáb 28 a las 13:00**; si no pasa, se queda en la CPU.
+- **V9 listo:** `scripts/evaluate.py` (RNF-01 por evento con L_obs/L_anuncio, RNF-02 con FA_obs/FA_anuncio, fps y ms, matriz por ventana), probado con ajuste; el candado rechaza `--abrir-prueba` con sesiones de ajuste. **168 pruebas pasan.**
+- **Comandos del lunes:** `contexto_2/comandos_P06_P07.md`. **`mascota_vivo --guion exp02` nunca se ha corrido en la mp1 con la cámara real:** hacer los 3 min de encuadre el sábado.
+- **dashboard.service:** es de otro proyecto (12 jun 2026). Se cae y se reinicia 3 veces por minuto (~9 % de CPU). Se detiene el lunes con `systemctl stop`; hoy no se tocó.
+- **Sábado 28:**
+  1. Validar el `.nb` (si llega).
+  2. Si pasa, copiar a la mp1 `detector.py` y el `.nb` (pedir permiso).
+  3. Correr todas las pruebas.
+  4. Actualizar `decisiones_vision.md`.
+  5. Hacer el commit con la etiqueta `vision-congelada` a las 14:00.
+  6. Borrar `/home/root/npu_prueba/` de la mp1 y confirmar.
+  7. Hacer los 3 min de encuadre.
+
+# Actualización (26 nov 2026) — bloque A listo, B con P03/P04, C empezado
+- **Calendario nuevo:** P01 y P05 robot hoy 26; umbrales congelados el **sáb 28 a las 14:00** (etiqueta `vision-congelada`); P06–P07 el **lun 30**. Detector en la NPU con plazo el **vie 27 a las 20:00**.
+- **A (hecho):** commit `e3a70cf` (solo visión y `contexto_2/`; fuera `board/red_ap/`, `sentidos/`, `firmware_sentidos/`). En la mp1, respaldo en `vision_mascota/respaldo_20261126_antes_e3a70cf/` y 5 archivos copiados, md5 OK. Comandos de grabación en el chat del 26 nov. La cámara no respondía a las 23:03 (hora de la mp1 sin ajustar). En la mp1 hay un `dashboard.service` (GTK) en reinicio continuo: no se tocó.
+- **B, regla fija** (en `decisiones_vision.md`), ahora en el reporte de `propuestas_exp02.py`, con parpadeo (episodios < 4 s y cambios por minuto) y % del paso celular en alarma. **Con P03/P04 robot pasan `actual` y `C1`; gana `actual`.**
+  - C2+C3 falla en parpadeo (+1 episodio de 3.9 s en P04) y en celular (P01 webcam 43 → 29 %).
+  - C3 falla en parpadeo (2 → 3).
+  - Las variantes con A1 fallan en las falsas alarmas del robot (2.2) y empeoran la webcam.
+  - **Falta repetirlo con P01 y P05.**
+- **C:** backend `stai` del detector implementado (YOLO `.nb` o SSD de X-LINUX-AI; misma letterbox, NMS y cadencia) y `scripts/comparar_detector.py` (regla fija). 164 pruebas pasan.
+  - SSD en la NPU: 75 ms por cuadro con 2 vistas (CPU en la mp1: 252 ms). En 60 cuadros de P01 webcam, el libro coincide en 0 % de las ventanas (conf mediana 0.05 contra 0.21): **no pasa así**.
+  - **Plan A bloqueado:** falta `stedgeai` (ST Edge AI Core o Developer Cloud, con cuenta myST).
+  - Cuadros de P01 webcam en `/home/root/npu_prueba/` de la mp1: **se borran al terminar la validación**.
+
 # Actualización (25 nov 2026, noche) — listo para decidir el jueves 26 (plan A o B)
 - **Regla:** si el robot no vuelve el jueves 26 a las 12:00, se decide solo con P03 y P04 robot (**plan B**). Umbrales, `states.py`, `window.py`, `baseline.py` y `pipeline.py` sin cambio; **los valores por defecto los decide Bruno el 26**.
 - **Script de decisión:** `scripts/propuestas_p01_p05.sh` sin argumentos = plan B; `… 20261126` = copia P01/P05 `robot2fps` por `mp1c`, valida y agrega a `ajuste`. Probado con una placa falsa: agrega, es idempotente, no pisa un archivo distinto y rechaza P06 o una sesión interrumpida.

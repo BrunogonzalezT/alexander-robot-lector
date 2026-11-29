@@ -30,6 +30,7 @@ En calibración y lectura_1 no se marca nada.
 - **Ctrl+C por error:** la sesión queda `interrumpida` y no vale. Muévela a `data/exp02/descartadas/` y graba otra vez (el archivo nuevo se llama `…_robot2fpsb`).
 
 ## Antes de empezar (30 s)
+0. **Montaje (fijo desde el 27 nov 2026, para P06 y P07):** cámara a 50 cm (marcas de cinta en la mesa), 15 cm de altura, diagonal a 45°. En el paso del celular, recuérdale al participante que lo tenga **a la vista de la cámara**, como en P03 y P04 (a 55 cm, el celular de P05 no se detectó).
 1. Pon la hora de la mp1 (`date -s`) y verifica que el stream de la cámara responde.
 2. Ten el visor cerrado. En la mesa, solo el libro; el celular, fuera del cuadro hasta su paso.
 3. Revisa que el participante y la sesión sean correctos (`P0n`, `robot2fps`). Es un id, no un nombre.

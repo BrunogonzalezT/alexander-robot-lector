@@ -2,7 +2,11 @@
 
 Backends:
     onnx -> PC, onnxruntime con el YOLO26 INT8 de ST (yolo26_*_qdq_int8_od_coco_80.onnx)
-    stai -> STM32MP257, NPU vía STAI_MPU (modelo por definir en V1)
+    stai -> STM32MP257, NPU vía STAI_MPU con un .nb (26 nov 2026). Acepta dos formatos de salida:
+            YOLO  (1 salida [1, 84, N] o [1, N, 84]: el YOLO26 compilado con stedgeai) y
+            SSD   (3 salidas: puntajes [1, N, 81] con fondo en 0, cajas y anclas [1, N, 4]:
+                   el SSD MobileNet V2 FPN-lite de X-LINUX-AI; clase SSD k = COCO-80 k-1).
+            Misma letterbox, mismo NMS en numpy y mismas Detection que onnx.
 
 Salida cruda del modelo: [1, 84, N] = (cx, cy, w, h) + 80 puntajes de clase, SIN NMS;
 el NMS se hace aquí. En el YOLO26 de ST las cajas vienen NORMALIZADAS 0-1 (verificado
@@ -96,10 +100,13 @@ class OnnxDetector:
         x = x.transpose(2, 0, 1)[None]
         return self.sess.run(None, {self.in_name: x})[0][0]
 
+    def _decode(self, raw):
+        return decode(raw, self.conf, self.iou, self.clases, size=self.size)
+
     def detect(self, img_bgr: np.ndarray, vista: str = "completo",
                offset: tuple[int, int] = (0, 0)) -> list[Detection]:
         lb, s, (dx, dy) = letterbox(img_bgr, self.size)
-        boxes, scores, cls = decode(self._run(lb), self.conf, self.iou, self.clases, size=self.size)
+        boxes, scores, cls = self._decode(self._run(lb))
         out = []
         for b, sc, c in zip(boxes, scores, cls):
             # deshacer letterbox y regresar al cuadro original
@@ -107,6 +114,111 @@ class OnnxDetector:
             out.append(Detection(np.array([x1 + offset[0], y1 + offset[1], x2 + offset[0], y2 + offset[1]]),
                                  float(sc), int(c), vista))
         return out
+
+
+SSD_NB = "/usr/local/x-linux-ai/object-detection/models/coco_ssd_mobilenet/ssd_mobilenet_v2_fpnlite_10_256_int8_per_tensor.nb"
+
+
+def decode_ssd(scores: np.ndarray, enc: np.ndarray, anchors: np.ndarray, conf: float, iou: float,
+               clases=None, size: int = 256):
+    """Salida SSD de X-LINUX-AI -> (cajas xyxy en píxeles de la entrada, puntajes, clases COCO-80).
+
+    scores [N, 81] (col 0 = fondo), enc y anchors [N, 4] normalizados (xmin, ymin, xmax, ymax).
+    Decodificación igual a ssd_mobilenet_pp.py de ST: caja = enc * (w, h, w, h) + ancla."""
+    scores = scores.astype(np.float32)[:, 1:]            # quita el fondo: columna k-1 = COCO-80 k-1
+    if clases is not None:
+        mask = np.zeros(scores.shape[1], bool)
+        mask[list(clases)] = True
+        scores = np.where(mask, scores, 0)
+    cls = scores.argmax(1)
+    sc = scores[np.arange(len(cls)), cls]
+    keep = sc >= conf
+    if not keep.any():
+        return np.zeros((0, 4)), np.zeros(0), np.zeros(0, int)
+    a, e = anchors[keep].astype(np.float32), enc[keep].astype(np.float32)
+    wh = np.column_stack([a[:, 2] - a[:, 0], a[:, 3] - a[:, 1]] * 2)
+    xyxy = (e * wh + a) * size
+    sc, cls = sc[keep], cls[keep]
+    desp = (cls * (float(np.abs(xyxy).max()) + 1.0))[:, None]
+    idx = np.array(nms(xyxy + desp, sc, iou), int)
+    return xyxy[idx], sc[idx], cls[idx]
+
+
+class StaiDetector(OnnxDetector):
+    """Detector en la NPU (STAI_MPU + .nb). Hereda detect() de OnnxDetector: solo cambia _run/_decode."""
+    name = "stai"
+
+    def __init__(self, model: str | None = None, conf: float = 0.25, iou: float = 0.5, clases=None,
+                 hw: bool = True, estirar: bool = False):
+        from stai_mpu import stai_mpu_network  # solo existe en la placa
+        self.estirar = estirar                 # True: resize sin letterbox (como la demo SSD de ST)
+        if model in (None, "auto"):
+            local = sorted((ROOT / "models").glob("yolo26_320*.nb"))
+            model = str(local[0]) if local else SSD_NB
+        self.model_path = model
+        self.net = stai_mpu_network(model_path=model, use_hw_acceleration=hw)
+        self.motor = str(self.net.get_backend_engine())
+        self.in_info = self.net.get_input_infos()[0]
+        self.out_infos = self.net.get_output_infos()
+        shape = list(self.in_info.get_shape())
+        self.nchw = len(shape) == 4 and shape[1] == 3
+        self.size = int(shape[2] if self.nchw else shape[1])
+        self.in_dtype = np.dtype(self.in_info.get_dtype())
+        self.formato = "ssd" if len(self.out_infos) == 3 else "yolo"
+        self.conf, self.iou = conf, iou
+        self.clases = set(CLASES_INTERES) if clases is None else clases
+        print(f"[det stai] {Path(model).name} | {self.formato} | entrada {shape} {self.in_dtype} | {self.motor}")
+
+    @staticmethod
+    def _q(info):
+        try:
+            return float(info.get_scale()), int(info.get_zero_point())
+        except Exception:
+            return 0.0, 0
+
+    def _salida(self, i):
+        raw = np.asarray(self.net.get_output(i))
+        if raw.dtype.kind in "iu":                      # cuantizada: a flotante
+            s, zp = self._q(self.out_infos[i])
+            raw = (raw.astype(np.float32) - zp) * (s or 1.0)
+        return raw.astype(np.float32)
+
+    def _run(self, img_lb: np.ndarray):
+        rgb = cv2.cvtColor(img_lb, cv2.COLOR_BGR2RGB)
+        x = rgb.transpose(2, 0, 1) if self.nchw else rgb
+        if self.in_dtype == np.uint8:
+            x = x[None]
+        elif self.in_dtype == np.int8:
+            s, zp = self._q(self.in_info)
+            x = np.clip(np.round(x / 255.0 / (s or 1 / 255.0) + zp), -128, 127).astype(np.int8)[None]
+        else:
+            x = (x.astype(np.float32) / 255.0)[None]
+        # contiguo: transpose() solo cambia los strides y set_input lee el búfer tal cual (28 nov: con NCHW
+        # la NPU recibía NHWC y no detectaba nada)
+        self.net.set_input(0, np.ascontiguousarray(x))
+        self.net.run()
+        if self.formato == "ssd":
+            return [self._salida(i)[0] for i in range(3)]
+        raw = self._salida(0)[0]
+        return raw if raw.shape[0] == 84 else raw.T     # [84, N]
+
+    def detect(self, img_bgr: np.ndarray, vista: str = "completo",
+               offset: tuple[int, int] = (0, 0)) -> list[Detection]:
+        if not self.estirar:
+            return super().detect(img_bgr, vista, offset)
+        h, w = img_bgr.shape[:2]                       # como la demo de ST: estirar a size × size
+        img = cv2.resize(img_bgr, (self.size, self.size), interpolation=cv2.INTER_AREA)
+        boxes, scores, cls = self._decode(self._run(img))
+        sx, sy = w / self.size, h / self.size
+        return [Detection(np.array([b[0] * sx + offset[0], b[1] * sy + offset[1], b[2] * sx + offset[0],
+                                    b[3] * sy + offset[1]]), float(sc), int(c), vista)
+                for b, sc, c in zip(boxes, scores, cls)]
+
+    def _decode(self, raw):
+        if self.formato == "ssd":
+            sc, enc, anc = raw
+            return decode_ssd(sc, enc, anc, self.conf, self.iou, self.clases, self.size)
+        return decode(raw, self.conf, self.iou, self.clases, size=self.size)
 
 
 def zona_trabajo(shape, pose=None, frac_default=(0.15, 0.35, 0.85, 1.0)):
@@ -156,7 +268,7 @@ def create_detector(name: str = "onnx", model: str | None = None, **kw):
     if name == "onnx":
         return OnnxDetector(model, **kw)
     if name == "stai":
-        raise NotImplementedError("Backend stai del detector: pendiente de V1 (modelo en la placa)")
+        return StaiDetector(model, **kw)
     raise ValueError(f"Backend de detector desconocido: {name}")
 
 

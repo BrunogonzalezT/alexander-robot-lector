@@ -28,6 +28,7 @@ from mascota_vision import latencia as L  # noqa: E402
 from mascota_vision import propuestas as P  # noqa: E402
 from mascota_vision import split  # noqa: E402
 from mascota_vision.evaluacion import replay  # noqa: E402
+from mascota_vision.states import DETECCION  # noqa: E402
 
 DISENO = ("20261123_P03_robot", "20261123_P04_robot")
 EVENTOS = ("celular", "mirando_fuera", "ausente", "sin_libro")
@@ -79,20 +80,110 @@ def agregar(nombres: list[str]):
     split.cargar()
 
 
+PARPADEO_S = 4.0          # episodio de DUDA/NO_LEYENDO más corto que esto = parpadeo
+_memo: dict = {}
+
+
+def parpadeo(filas) -> dict:
+    """Episodios de alarma < 4 s y cambios de estado (estado+motivo) por minuto, en lectura y en total."""
+    post = [f for f in filas if f["estado"] != "CALIBRANDO"]
+    alarma = [f["estado"] in DETECCION for f in post]
+    cortos, ini = 0, None
+    for i, f in enumerate(post):
+        if alarma[i] and ini is None:
+            ini = f["t"]
+        if ini is not None and (not alarma[i] or i == len(post) - 1):
+            fin = f["t"] if not alarma[i] else f["t"] + 2.0
+            cortos += (fin - ini) < PARPADEO_S
+            ini = None
+    cam_l = cam_t = 0
+    for a, b in zip(post, post[1:]):
+        if (a["estado"], a["motivo"]) != (b["estado"], b["motivo"]):
+            cam_t += 1
+            cam_l += b["etiqueta"] == "l"
+    min_l = sum(f["etiqueta"] == "l" for f in post) * 2.0 / 60
+    return dict(cortos=cortos, cam_l=cam_l, cam_t=cam_t, min_l=min_l, min_t=len(post) * 2.0 / 60)
+
+
 def correr(v: P.Variante, rutas) -> dict:
     out = {}
     for p in rutas:
+        if (v.nombre, p) in _memo:
+            out[p.stem] = _memo[(v.nombre, p)]
+            continue
         fabrica, hits = P.preparar(v)
         try:
             res = replay(p, fabrica=fabrica, hits=hits)
             m = L.medir(res, L.pasos_de(p))
             c = [f for f in res.filas if f["paso"] == "celular"]
             m["pct_cel"] = 100 * sum(f["motivo"] == "celular" for f in c) / len(c) if c else float("nan")
+            m["pct_cel_alarma"] = 100 * sum(f["estado"] in DETECCION for f in c) / len(c) if c else float("nan")
             m["cambios"] = len(res.cambios()) - 1
-            out[p.stem] = m
+            m.update(parpadeo(res.filas))
+            out[p.stem] = _memo[(v.nombre, p)] = m
         except ValueError as e:
             print(f"[!] {v.nombre} / {p.stem}: {e}", file=sys.stderr)
     return out
+
+
+# ---------------------------------------------------------------- regla de decisión (Bruno, 26 nov 2026)
+DECIDIR = ("C2+C3", "A1(2.0)+C3", "A1(2.0)+C2+C3")
+FA_ROBOT_MAX = 1.5       # (1) falsas observables del robot cada 10 min
+CEL_MAX_BAJA = 10.0      # (4) puntos que puede bajar el % del paso celular en alarma, por sesión
+
+
+def simpleza(v: P.Variante) -> int:
+    """Número de piezas cambiadas (0 = actual). Desempate: menos es más simple."""
+    return (len(v.sp) + len(v.wp) + bool(v.cabeza_arriba) + bool(v.tope_libro)
+            + bool(v.libro_en_mano) + bool(v.salida_corta))
+
+
+def agregado(ms: dict) -> dict:
+    r = resumen(ms)
+    for k in ("cortos", "cam_l", "cam_t", "min_l", "min_t"):
+        r[k] = sum(m[k] for m in ms.values())
+    r["cpm_l"] = r["cam_l"] / r["min_l"] if r["min_l"] else float("nan")
+    r["cpm_t"] = r["cam_t"] / r["min_t"] if r["min_t"] else float("nan")
+    return r
+
+
+def decision(variantes, robot, webcam, out: list) -> list[str]:
+    """Aplica la regla fija y devuelve los nombres que pasan, ordenados del ganador al último."""
+    cel_ses = [p for p in robot] + [p for p in webcam if "_P01_" in p.stem]
+    out.append("\n### Decisión (regla fija del 26 nov 2026)\n")
+    out.append("Robot = " + ", ".join(p.stem for p in robot) + ". Webcam = " + ", ".join(p.stem for p in webcam) + ".\n")
+    out.append("(1) FA observables robot ≤ 1.5 / 10 min · (2) webcam: FA_obs no sube y RNF-01 obs no baja · "
+               "(3) parpadeo: episodios < 4 s y cambios en lectura no suben (robot ni webcam) · "
+               "(4) % del paso celular en alarma no baja > 10 puntos en ninguna sesión (" + ", ".join(p.stem for p in cel_ses) + ").\n")
+    out.append("| Variante | Robot RNF-01 obs (anuncio) | Robot FA/10 min obs (anuncio) [n] | Webcam RNF-01 obs (anuncio) "
+               "| Webcam FA/10 min obs (anuncio) [n] | Parpadeo < 4 s robot / webcam | Cambios/min en lectura robot / webcam "
+               "| Cambios/min total robot / webcam | % paso celular en alarma | (1) | (2) | (3) | (4) | Pasa |")
+    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    base, pasan = None, []
+    for v in variantes:
+        rr, rw = agregado(correr(v, robot)), agregado(correr(v, webcam))
+        cel = {**correr(v, robot), **correr(v, webcam)}
+        pc = [cel[p.stem]["pct_cel_alarma"] for p in cel_ses]
+        if base is None:
+            base = (rr, rw, pc)
+        br, bw, bpc = base
+        c1 = rr["fa_obs"] <= FA_ROBOT_MAX + 1e-9
+        c2 = rw["fa_obs"] <= bw["fa_obs"] + 1e-9 and rw["ok_o"] >= bw["ok_o"]
+        c3 = all(x[k] <= b[k] for x, b in ((rr, br), (rw, bw)) for k in ("cortos", "cam_l"))
+        c4 = all(a >= b - CEL_MAX_BAJA for a, b in zip(pc, bpc))
+        ok = c1 and c2 and c3 and c4
+        si = lambda c: "✔" if c else "✗"                                              # noqa: E731
+        out.append(f"| {v.nombre} | {rr['ok_o']}/{rr['n']} ({rr['ok_a']}/{rr['n']}) | {rr['fa_obs']:.1f} ({rr['fa_anuncio']:.1f}) [{rr['n_obs']}]"
+                   f" | {rw['ok_o']}/{rw['n']} ({rw['ok_a']}/{rw['n']}) | {rw['fa_obs']:.1f} ({rw['fa_anuncio']:.1f}) [{rw['n_obs']}]"
+                   f" | {rr['cortos']} / {rw['cortos']} | {rr['cpm_l']:.2f} / {rw['cpm_l']:.2f} | {rr['cpm_t']:.2f} / {rw['cpm_t']:.2f}"
+                   f" | {'; '.join(f'{x:.0f}' for x in pc)} | {si(c1)} | {si(c2)} | {si(c3)} | {si(c4)} | **{'sí' if ok else 'no'}** |")
+        if ok:
+            pasan.append((-rr["ok_o"], simpleza(v), v.nombre))
+    pasan.sort()
+    gan = [n for *_, n in pasan]
+    out.append("\n**Pasan:** " + (", ".join(gan) if gan else "ninguna")
+               + (f". **Gana: {gan[0]}** (más RNF-01 observable del robot; empate → menos piezas cambiadas)." if gan else "."))
+    return gan
 
 
 def celda(x) -> str:
@@ -159,6 +250,14 @@ def main():
             [p for p in rutas if grupo(p.stem) == "diseño"], base, out)
     seccion("Robot, nuevas (P01 y P05): las que deciden", vs, [p for p in rutas if grupo(p.stem) == "nuevas"], base, out)
     seccion("Webcam P01–P04: ¿empeora?", vs, [p for p in rutas if grupo(p.stem) == "webcam"], base, out)
+    por_nombre = {v.nombre: v for v in vs}
+    dec = [P.ACTUAL] + [por_nombre[n] for n in DECIDIR if n in por_nombre]
+    robot = [p for p in rutas if grupo(p.stem) != "webcam"]
+    webcam = [p for p in rutas if grupo(p.stem) == "webcam"]
+    decision(dec, robot, webcam, out)
+    out.append("\n<details><summary>La misma regla con todas las variantes</summary>\n")
+    decision(vs, robot, webcam, out)
+    out.append("\n</details>")
     out.append("\n### Retraso de la persona (s del anuncio al inicio observable)\n\n"
                "M = marca humana, ~ = estimado con señales crudas (optimista: usa los mismos sensores), = = sin dato, cuenta el anuncio.\n")
     out.append("| Sesión | " + " | ".join(EVENTOS) + " |\n|---|" + "---|" * len(EVENTOS))
