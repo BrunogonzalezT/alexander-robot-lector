@@ -77,14 +77,16 @@ class Resultado:
 
 def replay(path, sp: StateParams | None = None, wp: WindowParams | None = None,
            calib_s: float = 90.0, gracia_s: float = 12.0, candado: bool = True,
-           fabrica=None, hits=None) -> Resultado:
+           fabrica=None, hits=None, min_calib_frames: int | None = None) -> Resultado:
     """`candado=False` solo para datos sintéticos o cuando el script ya llamó a
     `split.abrir_prueba`. `fabrica` (-> tubería) y `hits` (fila -> (celular, libro)) son para
-    probar variantes (`propuestas.py`); por defecto es el sistema tal cual."""
+    probar variantes (`propuestas.py`); por defecto es el sistema tal cual. `min_calib_frames`: el que usó
+    la grabación en vivo (mascota_vivo: calib_s × fps × 0.5); None = el de AttentionPipeline (100)."""
     if candado:
         split.exigir_ajuste([path])
     wp = wp or WindowParams()
-    pipe = fabrica() if fabrica else AttentionPipeline(calib_s=calib_s, params=sp, window_params=wp)
+    extra = {} if min_calib_frames is None else {"min_calib_frames": min_calib_frames}
+    pipe = fabrica() if fabrica else AttentionPipeline(calib_s=calib_s, params=sp, window_params=wp, **extra)
     filas, pasos = [], []                     # pasos: [nombre, etiqueta_guion, t0, t1]
     with open(path) as fh:
         for r in csv.DictReader(fh):
@@ -146,6 +148,33 @@ def replay(path, sp: StateParams | None = None, wp: WindowParams | None = None,
     res.min_lectura = n_lect * pipe.agg.hop_s / 60
     res.pct_lectura_det = 100 * n_lect_det / n_lect if n_lect else 0.0
     return res
+
+
+def publicado(path, candado: bool = True) -> Resultado | None:
+    """Estados que el sistema PUBLICÓ en vivo (mascota_vivo --guion exp02: columnas `estado`/`motivo` en las
+    filas que cierran ventana). None si la sesión no los tiene (record_exp02 no corre la tubería en vivo).
+    Solo llena `filas` y `t_calib`, que es lo que usa `latencia.medir` (decidido el 28 nov 2026)."""
+    if candado:
+        split.exigir_ajuste([path])
+    with open(path) as fh:
+        rd = csv.DictReader(fh)
+        if "estado" not in (rd.fieldnames or []):
+            return None
+        filas = [dict(t=_f(r["t"]), paso=r["paso_nombre"], etiqueta=r["etiqueta"], estado=r["estado"],
+                      motivo=r["motivo"] or None, d=_f(r["d"]), thr=_f(r["thr"]))
+                 for r in rd if r["estado"]]
+    if not filas:
+        return None
+    post = [f for f in filas if f["estado"] != CALIBRANDO]
+    return Resultado(Path(path).stem, post[-1]["thr"] if post else float("nan"), [],
+                     post[0]["t"] if post else float("nan"), filas)
+
+
+def coincidencia(a: Resultado, b: Resultado) -> tuple[int, int]:
+    """(ventanas con el mismo estado y motivo, ventanas en total), emparejadas por t al 0.1 s."""
+    ka = {round(f["t"], 1): (f["estado"], f["motivo"]) for f in a.filas}
+    kb = {round(f["t"], 1): (f["estado"], f["motivo"]) for f in b.filas}
+    return sum(ka[t] == kb.get(t) for t in ka), len(ka.keys() | kb.keys())
 
 
 def tabla_estados(res: Resultado) -> dict[str, dict[str, float]]:

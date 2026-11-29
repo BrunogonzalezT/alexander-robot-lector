@@ -137,3 +137,33 @@ Conceptos clave del proyecto, en pocas líneas. Claude agrega viñetas al cerrar
 - **Una prueba que se salta sin avisar no prueba nada:** al renombrar `contexto/` a `contexto_2/`, la prueba que compara el guion del código con el documento quedó en "skipped". Un `skip` también se revisa.
 - **Errores humanos con regla escrita:** si el observador se adelanta, `x` + Enter anula esa marca. Sin una regla así, cada error se corrige "a ojo" después de ver los resultados, que es lo que se quiere evitar.
 - **Los nombres de archivo también son contrato:** el candado trata lo que sigue a `_` como derivado; una sesión repetida `_2` habría quedado fuera del ajuste. Ahora se llama `robot2fpsb`.
+
+## 26 nov 2026 — Regla de decisión y detector en la NPU
+- **Regla de decisión escrita antes de ver los datos:** con criterios fijos (falsas, webcam, parpadeo, celular), "actual" también compite; si nadie la supera, no se cambia nada. Así se evita adoptar una mejora que es solo ruido.
+- **NPU = modelo compilado (.nb):** el runtime de ST usa la NPU solo con un NBG; un ONNX o un TFLite sin compilar se va a la CPU o la GPU. Por eso hay que convertir el modelo con `stedgeai`, no basta con cambiar el backend.
+- **Cambiar de modelo cambia las confianzas:** el SSD ve el libro con 0.05 donde el YOLO26 ve 0.21. Antes de cambiar de modelo se compara la decisión por ventana, no solo los ms.
+
+## 27 nov 2026 — P05, regla de decisión y V9
+- **El redondeo puede esconder un incumplimiento:** las falsas de la actual se veían como "1.5" y eran 1.515. Las condiciones se evalúan con el valor exacto y se reporta con decimales suficientes.
+- **Una regla "se acepta si…" sirve para cambiar, no para quedarse:** si ninguna propuesta pasa, se queda lo que hay, aunque lo que hay tampoco cumpla. Eso no lo arregla: es un riesgo que se anota (RNF-02).
+- **Por canal vs. por tensor:** en la cuantización por canal, cada filtro tiene su propia escala (más precisa); por tensor, toda la capa comparte una. Los aceleradores simples, como la NPU del MP2, rinden mejor por tensor.
+
+## 27 nov 2026 (noche) — Probar en la placa y replicar lo que corrió en vivo
+- **Probar en el hardware real aunque falte la cámara:** un stream falso servido desde la misma mp1 mide lo que importa (fps con pose y detector en la placa) sin depender de la ESP32-CAM.
+- **La evaluación debe repetir la misma configuración que corrió en vivo:** un parámetro escondido (mínimo de cuadros para calibrar: 90 en vivo, 100 en el replay) bastó para que vivo y replay no coincidieran. Se arregla en la evaluación, no cambiando el sistema.
+- **Un servicio que falla en bucle también cuesta:** el dashboard nunca arrancaba, pero relanzarlo consumía ~23 % de la CPU de la placa.
+
+## 28 nov 2026 — Medir lo que hizo el sistema, no una reconstrucción
+- **Publicado vs replay:** el resultado de una prueba es lo que el sistema publicó en vivo (columna `estado` del CSV). Un replay es una reconstrucción: sirve para comprobar que el código evaluado es el mismo, no para sustituir lo que pasó.
+- **% de coincidencia como control:** si replay y vivo coinciden ~100 %, el código y los parámetros son los mismos; si no, algo cambió (hilo del detector, calibración, versión) y hay que explicarlo antes de reportar.
+- **Una prueba que falla a propósito:** se cambió una ventana publicada y se verificó que el V9 cuenta la publicada y no la del replay. Así se prueba qué fuente manda.
+
+## 28 nov 2026 — Separar radio, cámara y receptor
+- **RSSI y fps del stream solo miden el radio:** con −45 dBm y 4.87 fps sin otro lector, la señal no es el problema; los huecos vienen de otra parte.
+- **Contadores en el emisor:** `/status` distingue captura lenta (`fb_get`) de envío lento (TCP). Si la captura es de 1 ms y el envío tarda 1–2.5 s, el cuadro estaba listo y lo que se atora es la entrega.
+- **Comparar proporciones, no cuentas:** 40 repetidos en 3 min (11 %) se compara con P04/P05 (15 %/14 %) porque las sesiones duran distinto.
+
+## 28 nov 2026 (noche) — Validar el detector en la NPU
+- **Strides vs memoria:** `transpose()` en NumPy no mueve datos, solo cambia cómo se recorren. Una API que lee el búfer crudo (como `set_input` de la NPU) ve el orden original; hay que usar `np.ascontiguousarray`. Síntoma: cero detecciones, no detecciones malas.
+- **"Corre en la NPU" no es "decide igual":** el modelo corría ~92 % en la NPU y 3.7 veces más rápido, pero el libro coincidió solo 56 % de las ventanas con la CPU. La regla fija mide la decisión, no la velocidad.
+- **Reajustar un umbral no arregla un corrimiento disparejo:** bajar `book_conf` hasta el piso (0.05) solo subió el libro a 69.7 %; cuando el modelo no ve el objeto, ningún umbral lo recupera.

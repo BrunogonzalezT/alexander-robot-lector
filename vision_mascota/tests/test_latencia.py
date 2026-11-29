@@ -132,3 +132,29 @@ def test_agregar_rechaza_sesiones_malas(tmp_path, monkeypatch):
     assert json.loads(sp.read_text())["ajuste"] == [bueno]
     with pytest.raises(SystemExit):
         X.agregar([crea("P06")])
+
+
+# ---------------------------------------------------------------- parpadeo y regla de decisión (26 nov)
+def test_parpadeo_cuenta_episodios_cortos_y_cambios():
+    import propuestas_exp02 as X
+    def f(t, e, m=None, et="l"):
+        return dict(t=t, estado=e, motivo=m, etiqueta=et)
+    filas = [f(90, "CALIBRANDO"), f(92, "LEYENDO"), f(94, "DUDA", "mirando_fuera"), f(96, "LEYENDO"),
+             f(98, "NO_LEYENDO", "celular", "c"), f(100, "NO_LEYENDO", "celular", "c"), f(102, "LEYENDO")]
+    p = X.parpadeo(filas)
+    assert p["cortos"] == 1                          # 94→96 = 2 s; 98→102 = 4 s no es parpadeo
+    assert p["cam_t"] == 4 and p["cam_l"] == 3       # 3 de los 4 cambios caen en filas de lectura
+    assert p["min_t"] == pytest.approx(6 * 2 / 60)
+
+
+def test_decision_actual_siempre_es_referencia():
+    import propuestas_exp02 as X
+    rutas = split.sesiones_ajuste()
+    robot = [p for p in rutas if X.grupo(p.stem) != "webcam"]
+    web = [p for p in rutas if X.grupo(p.stem) == "webcam"]
+    out = []
+    gan = X.decision([P.ACTUAL], robot, web, out)
+    fila = next(x for x in out if x.startswith("| actual"))
+    assert fila.count("✔") + fila.count("✗") == 4
+    assert X.simpleza(P.ACTUAL) == 0 and all(X.simpleza(v) > 0 for v in P.COMBOS)
+    assert gan in ([], ["actual"])
