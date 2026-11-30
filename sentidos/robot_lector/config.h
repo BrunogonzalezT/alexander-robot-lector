@@ -1,45 +1,51 @@
 #pragma once
 // ============================================================
-//  CONFIGURACION GENERAL - aqui ajustas pines y tiempos
+//  CONFIGURACION GENERAL - pines y red del cuerpo (ESP32 WROOM)
+//  Las reglas de energia, voz, pausa y juego estan en logica.h
 // ============================================================
 
-// ---- Pines ----
-// Cara:   I2C por hardware (Uno/Nano: SDA=A4, SCK=A5 | ESP32: SDA=21, SCK=22)
-// Cuerpo: I2C por software en estos pines (las 2 pantallas tienen la misma direccion 0x3C)
-#define CUERPO_SCK   4
-#define CUERPO_SDA   5
-// OJO en ESP32: GPIO2 es pin de arranque y en muchas DevKit tiene el LED azul
-// a tierra; ese LED pelea con el INPUT_PULLUP y el boton puede leer LOW solo.
-// Si el boton se comporta raro, pasalo a GPIO 27 o 32.
-#define PIN_BOTON    2      // a GND
+// ---- Pines (mapa aprobado el 29 nov 2026) ----
+// I2C 0 (Wire): los 2 ojos SH1106 (misma direccion 0x3C, muestran lo mismo) + VL53L0X (0x29)
+#define PIN_SDA        21
+#define PIN_SCL        22
+// I2C 1 (Wire1): la panza (su direccion no se puede cambiar)
+#define PIN_PANZA_SDA  18
+#define PIN_PANZA_SCL  19
+#define PANZA_I2C_ADDR 0x3C   // 7 bits (0x78 en U8g2)
+#define PANZA_I2C_HZ   100000 // a 400 kHz no contesta (err 5); el escaner a 100 kHz si la ve
 
-// ---- Fuente del sensor ----
-#define SENSOR_BOTON   0    // modo prueba: el boton alterna leyendo/distraido
-#define SENSOR_VISION  1    // veredicto de la mp1 por MQTT; el boton = inicio/fin
-#ifndef FUENTE_SENSOR               // se puede forzar al compilar con -DFUENTE_SENSOR=0
-#define FUENTE_SENSOR  SENSOR_VISION
-#endif
+// TB6612FNG. STBY en LOW = motores sin corriente (lo primero en setup()).
+// Recomendado: resistencia de 10 k de STBY a GND, para que siga en LOW mientras arranca el ESP32.
+#define PIN_STBY        4
+#define PIN_PWMA       25
+#define PIN_AIN1       26
+#define PIN_AIN2       27
+#define PIN_PWMB       32
+#define PIN_BIN1       33
+#define PIN_BIN2       23
+#define MOTOR_A_INVERTIDO  0   // 1 si el motor A gira al reves al "avanzar"
+#define MOTOR_B_INVERTIDO  0
+#define PWM_MOTOR_HZ   20000   // fuera del oido
+#define PWM_MOTOR_BITS     8
+
+// Servo de la camara: va a un angulo fijo al arrancar y ahi se queda.
+// El angulo se elige con el visor para que el encuadre sea el del sabado 28 nov.
+#define PIN_SERVO      17
+#define SERVO_ANGULO   90      // grados (0-180)
+#define SERVO_US_MIN  500      // pulso a 0 grados (MG90S)
+#define SERVO_US_MAX 2400      // pulso a 180 grados
 
 // ---- MQTT (contrato §7.6) ----
 #define MQTT_PORT       1883
 #define MQTT_CLIENT_ID  "mascota-cuerpo"
-#define TOPICO_ESTADO   "mascota/vision/estado"
-#define TOPICO_CONTROL  "mascota/vision/control"
-#define MS_SIN_VISION   6000    // sin mensajes en 6 s = vision caida
+#define TOPICO_ESTADO   "mascota/vision/estado"    // vision -> cuerpo
+#define TOPICO_CONTROL  "mascota/vision/control"   // cuerpo -> vision {"cmd": ...}
+#define TOPICO_VOZ      "mascota/voz"              // voz -> cuerpo {"palabra": "iniciar", "conf": 0.93}
+#define TOPICO_CUERPO   "mascota/cuerpo/estado"    // cuerpo -> quien escuche (diagnostico y pruebas)
+#define MS_PUBLICAR_CUERPO 5000                    // ademas de en cada cambio de estado
 
-// ---- Reglas de energia ----
-#define SEG_GRACIA            5.0f    // tolerancia antes de empezar a perder energia
-#define SEG_POR_PUNTO_GANA    2.0f    // leyendo: +1% cada 2 s
-#define SEG_POR_PUNTO_PIERDE  1.5f    // distraido: -1% cada 1.5 s
-#define SEG_META              300.0f  // 5 min de lectura continua = 1 estrella
-
-// ---- Umbrales de animo (energia %) ----
+// ---- Umbrales de animo (energia %) para la cara ----
 #define UMBRAL_FELIZ     80
 #define UMBRAL_CONTENTO  55
-#define UMBRAL_ENOJO     35   // distraido: >= enojado, < triste
-#define UMBRAL_CANSADO   35   // leyendo:   <  muy cansado
-
-// ---- Duracion de eventos (ms) ----
-#define MS_REGRESO    2000
-#define MS_META       2500
-#define MS_DESPIERTA  1500
+#define UMBRAL_ENOJO     35   // NO_LEYENDO: >= enojado, < triste
+#define UMBRAL_CANSADO   35   // LEYENDO:    <  muy cansado

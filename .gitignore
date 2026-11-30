@@ -12,3 +12,8 @@ vision_mascota_v0.3/
 **/*.secret
 # Respaldos de firmware y secrets (red mascota-cam), no se suben
 **/respaldo_red/
+
+# Modelo de Vosk (40 MB), no se sube
+voz/**/vosk-model-*/
+# Binarios de arduino-cli
+**/build/esp32.*/

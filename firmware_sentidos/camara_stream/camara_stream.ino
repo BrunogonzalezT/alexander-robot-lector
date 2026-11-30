@@ -37,6 +37,9 @@
 #define FRAME_SIZE   FRAMESIZE_VGA   // 640x480, lo que espera la visión
 #define JPEG_QUALITY 12              // 0-63, menor = mejor calidad y más bytes
 #define FPS_MAX       5              // tope del stream; la visión usa 2 fps y toma el más reciente
+#ifndef XCLK_MHZ
+#define XCLK_MHZ     20              // reloj del sensor; el 22 nov se prueba 16 si los huecos son de la captura
+#endif
 
 // ---- Pines ESP32-CAM AI-Thinker ----
 #define PWDN_GPIO_NUM  32
@@ -62,6 +65,24 @@ static httpd_handle_t srv_stream = NULL;
 static volatile float fps_medido = 0;
 static volatile uint32_t bytes_ultimo = 0;
 
+// ---- Diagnóstico de huecos del stream (22 nov 2026) ----
+// Los huecos de ~4.5 s salen igual en cualquier canal y topología, sin reconexión.
+// Se mide cuánto tarda cada fb_get (captura) y cada envío (TCP); > 1 s cuenta como lento.
+// Los últimos 8 eventos van en /status con su millis(), para cruzarlos con measure_stream.
+#define LENTO_MS 1000
+enum { EV_FB_NULL = 0, EV_FB_LENTO = 1, EV_ENVIO_LENTO = 2, EV_WIFI_CAIDA = 3 };
+struct Evento { uint32_t ms, dur_ms; uint8_t tipo; };
+static Evento eventos[8];
+static volatile uint32_t n_eventos = 0;
+static volatile uint32_t n_fb_null = 0, n_fb_lento = 0, n_envio_lento = 0, n_wifi_caidas = 0;
+static volatile uint32_t fb_max_ms = 0, envio_max_ms = 0, n_streams = 0;
+static void anotar(uint8_t tipo, uint32_t dur_ms) {
+  Evento &e = eventos[n_eventos % 8];
+  e.ms = millis(); e.dur_ms = dur_ms; e.tipo = tipo;
+  n_eventos++;
+  Serial.printf("DIAG %lu ms: tipo %u, %lu ms\n", (unsigned long)e.ms, tipo, (unsigned long)dur_ms);
+}
+
 #define BOUNDARY "frame"
 static const char *STREAM_CT = "multipart/x-mixed-replace;boundary=" BOUNDARY;
 static const char *STREAM_SEP = "\r\n--" BOUNDARY "\r\n";
@@ -77,7 +98,7 @@ static bool iniciar_camara() {
   c.pin_vsync = VSYNC_GPIO_NUM; c.pin_href = HREF_GPIO_NUM;
   c.pin_sccb_sda = SIOD_GPIO_NUM; c.pin_sccb_scl = SIOC_GPIO_NUM;
   c.pin_pwdn = PWDN_GPIO_NUM; c.pin_reset = RESET_GPIO_NUM;
-  c.xclk_freq_hz = 20000000;
+  c.xclk_freq_hz = XCLK_MHZ * 1000000;
   c.pixel_format = PIXFORMAT_JPEG;   // el OV5640 comprime por hardware
   c.frame_size = FRAME_SIZE;
   c.jpeg_quality = JPEG_QUALITY;
@@ -122,14 +143,23 @@ static esp_err_t h_stream(httpd_req_t *req) {
   int64_t t_ant = esp_timer_get_time();
   uint32_t n = 0;
   int64_t t_ventana = t_ant;
+  n_streams++;
 
   while (true) {
+    int64_t t_fb = esp_timer_get_time();
     camera_fb_t *fb = esp_camera_fb_get();
-    if (!fb) { Serial.println("fb_get falló"); res = ESP_FAIL; break; }
+    uint32_t d_fb = (esp_timer_get_time() - t_fb) / 1000;
+    if (d_fb > fb_max_ms) fb_max_ms = d_fb;
+    if (!fb) { n_fb_null++; anotar(EV_FB_NULL, d_fb); Serial.println("fb_get falló"); res = ESP_FAIL; break; }
+    if (d_fb >= LENTO_MS) { n_fb_lento++; anotar(EV_FB_LENTO, d_fb); }
     size_t len = snprintf(hdr, sizeof(hdr), STREAM_HDR, fb->len);
+    int64_t t_env = esp_timer_get_time();
     res = httpd_resp_send_chunk(req, STREAM_SEP, strlen(STREAM_SEP));
     if (res == ESP_OK) res = httpd_resp_send_chunk(req, hdr, len);
     if (res == ESP_OK) res = httpd_resp_send_chunk(req, (const char *)fb->buf, fb->len);
+    uint32_t d_env = (esp_timer_get_time() - t_env) / 1000;
+    if (d_env > envio_max_ms) envio_max_ms = d_env;
+    if (d_env >= LENTO_MS) { n_envio_lento++; anotar(EV_ENVIO_LENTO, d_env); }
     bytes_ultimo = fb->len;
     esp_camera_fb_return(fb);
     if (res != ESP_OK) break;   // el cliente cerró la conexión
@@ -171,7 +201,7 @@ static void radio_al_maximo() {
 static IPAddress ip_actual() { return MODO_AP ? WiFi.softAPIP() : WiFi.localIP(); }
 
 static esp_err_t h_status(httpd_req_t *req) {
-  char j[512];
+  char j[1024];
   int n = 0;
 #if MODO_AP
     // Clientes conectados al AP, con su RSSI (cómo llega la señal de cada uno).
@@ -186,10 +216,27 @@ static esp_err_t h_status(httpd_req_t *req) {
     n = snprintf(j, sizeof(j), "{\"modo\":\"sta\",\"ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,",
                  WIFI_SSID, ip_actual().toString().c_str(), WiFi.RSSI());
 #endif
-  snprintf(j + n, sizeof(j) - n,
-           "\"fps\":%.1f,\"bytes\":%u,\"calidad\":%d,\"heap\":%u,\"psram\":%u,\"temp_c\":%.1f,\"uptime_s\":%lu}",
+  n += snprintf(j + n, sizeof(j) - n,
+           "\"fps\":%.1f,\"bytes\":%u,\"calidad\":%d,\"heap\":%u,\"psram\":%u,\"temp_c\":%.1f,\"uptime_s\":%lu,",
            fps_medido, bytes_ultimo, JPEG_QUALITY, ESP.getFreeHeap(), ESP.getFreePsram(),
            temperatureRead(), millis() / 1000);
+  // Diagnóstico: contadores desde el arranque y los últimos eventos [ms, tipo, dur_ms]
+  // (tipo 0 fb NULL, 1 fb lento, 2 envío lento, 3 Wi-Fi caído).
+  uint32_t ne = n_eventos;
+  n += snprintf(j + n, sizeof(j) - n,
+           "\"ms\":%lu,\"xclk_mhz\":%d,\"streams\":%lu,\"fb_null\":%lu,\"fb_lento\":%lu,\"fb_max_ms\":%lu,"
+           "\"envio_lento\":%lu,\"envio_max_ms\":%lu,\"wifi_caidas\":%lu,\"ultimo_lento_s\":%ld,\"eventos\":[",
+           (unsigned long)millis(), XCLK_MHZ, (unsigned long)n_streams, (unsigned long)n_fb_null,
+           (unsigned long)n_fb_lento, (unsigned long)fb_max_ms, (unsigned long)n_envio_lento,
+           (unsigned long)envio_max_ms, (unsigned long)n_wifi_caidas,
+           ne ? (long)(eventos[(ne - 1) % 8].ms / 1000) : -1L);
+  uint32_t desde = ne > 8 ? ne - 8 : 0;
+  for (uint32_t i = desde; i < ne && n < (int)sizeof(j) - 40; i++) {
+    const Evento &e = eventos[i % 8];
+    n += snprintf(j + n, sizeof(j) - n, "%s[%lu,%u,%lu]", i > desde ? "," : "",
+                  (unsigned long)e.ms, e.tipo, (unsigned long)e.dur_ms);
+  }
+  snprintf(j + n, sizeof(j) - n, "]}");
   httpd_resp_set_type(req, "application/json");
   return httpd_resp_send(req, j, strlen(j));
 }
@@ -246,6 +293,7 @@ void setup() {
   // Imprime la causa de cada desconexión (15/204 = contraseña, 201 = red no encontrada).
   WiFi.onEvent([](WiFiEvent_t e, WiFiEventInfo_t info) {
     Serial.printf("\nWi-Fi desconectado, motivo %d\n", info.wifi_sta_disconnected.reason);
+    n_wifi_caidas++; anotar(EV_WIFI_CAIDA, info.wifi_sta_disconnected.reason);
   }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASS);

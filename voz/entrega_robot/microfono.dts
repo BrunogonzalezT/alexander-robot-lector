@@ -1,0 +1,48 @@
+/dts-v1/;
+/plugin/;
+
+&sai4 {
+    status = "okay";
+    pinctrl-names = "default";
+    pinctrl-0 = <&mic_pins>;
+};
+
+&pinctrl {
+    mic_pins: mic-i2s-0 {
+        pins {
+            pinmux = <0x3006 0x3106 0x3206>;
+            bias-disable;
+        };
+    };
+};
+
+&sai4a {
+    status = "okay";
+    dmas = <&hpdma 79 0x43 0x12>;
+    dma-names = "rx";
+};
+
+&{/} {
+    mic_ext: mic-external {
+        compatible = "dmic-codec";
+        #sound-dai-cells = <0>;
+    };
+
+    sound-external {
+        compatible = "simple-audio-card";
+        simple-audio-card,name = "MicExterno";
+        simple-audio-card,format = "i2s";
+        simple-audio-card,bitclock-master = <&mic_cpu>;
+        simple-audio-card,frame-master = <&mic_cpu>;
+
+        mic_cpu: simple-audio-card,cpu {
+            sound-dai = <&sai4a>;
+            dai-tdm-slot-num = <2>;
+            dai-tdm-slot-width = <32>;
+        };
+
+        simple-audio-card,codec {
+            sound-dai = <&mic_ext>;
+        };
+    };
+};
