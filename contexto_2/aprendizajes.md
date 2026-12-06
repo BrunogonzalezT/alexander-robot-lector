@@ -167,3 +167,25 @@ Conceptos clave del proyecto, en pocas líneas. Claude agrega viñetas al cerrar
 - **Strides vs memoria:** `transpose()` en NumPy no mueve datos, solo cambia cómo se recorren. Una API que lee el búfer crudo (como `set_input` de la NPU) ve el orden original; hay que usar `np.ascontiguousarray`. Síntoma: cero detecciones, no detecciones malas.
 - **"Corre en la NPU" no es "decide igual":** el modelo corría ~92 % en la NPU y 3.7 veces más rápido, pero el libro coincidió solo 56 % de las ventanas con la CPU. La regla fija mide la decisión, no la velocidad.
 - **Reajustar un umbral no arregla un corrimiento disparejo:** bajar `book_conf` hasta el piso (0.05) solo subió el libro a 69.7 %; cuando el modelo no ve el objeto, ningún umbral lo recupera.
+
+## Integración de voz y cuerpo (29 nov)
+- **Pinmux del STM32MP2:** `0x3006` = pin 0x30 (48 = puerto D, línea 0 → PD0) y función 6 = AF5. La función 0 es GPIO, la función n+1 es AFn, y 17 es analógico.
+- **Probar un overlay sin tocar la placa:** se copia el `.dtb` de la placa y se ejecuta `fdtoverlay -i base.dtb -o nuevo.dtb overlay.dtbo` en la laptop. Si falla aquí, también fallaría en U-Boot. `pinmux-pins` en debugfs dice si algún driver ya usa esos pines.
+- **Varios OLED con la misma dirección en un bus I2C reciben los mismos bytes:** muestran la misma imagen y no se pueden reflejar. Por eso los dos ojos necesitan expresiones simétricas.
+- **Lógica pura = se prueba sin hardware:** si la máquina de estados no toca pines ni red (recibe el tiempo en ms y devuelve comandos), se compila con g++ en la laptop. La misma `.cpp` se puede cargar desde Python con ctypes para simular el cuerpo entero contra el broker real.
+- **Pines del ESP32 que conviene evitar:** 0, 2, 5, 12 y 15 (de arranque), 6–11 (flash), 1 y 3 (USB serie), 34–39 (solo entrada) y 16/17 en los módulos WROVER (PSRAM). Un STBY con resistencia de bajada mantiene los motores apagados mientras el chip arranca.
+- **Comandos idempotentes y estado por id de sesión:** el cuerpo ignora los mensajes de la sesión a la que ya mandó "fin". Si esa sesión sigue publicando, repite "fin": así un mensaje perdido no deja al robot desincronizado.
+
+- **Cero exacto ≠ silencio:** un micrófono MEMS siempre tiene ruido; si todas las muestras valen 0 (un solo valor distinto), el micro no está manejando la línea SD (alimentación o cable). El número de valores distintos es una prueba rápida.
+- **Medir la voz en su banda:** el INMP441 tarda en asentarse cuando arranca el reloj y deja una deriva < 10 Hz mucho más fuerte que la voz. Filtrar 100 Hz–4 kHz antes del RMS separa silencio (−68 dBFS) de aplausos (−30 dBFS).
+- **hostapd con `country_code` espera un evento del driver (COUNTRY_UPDATE):** si el driver tarda en confirmarlo, `systemctl is-active` dice `active` pero el AP no emite. Hay que revisar `hostapd_cli status` (`state=ENABLED`), no solo el servicio.
+
+- **U8g2 y el segundo I2C en ESP32:** las clases `_2ND_HW_I2C` compilan pero no mandan nada, porque U8g2 solo activa Wire1 si la placa define `WIRE_INTERFACES_COUNT > 1` (el core ESP32 no lo define). La solución es un callback de bus propio (`u8g2_Setup_...(&u8g2, rot, miCallback, u8x8_gpio_and_delay_arduino)`).
+- **Velocidad I2C:** un esclavo puede contestar a 100 kHz y no a 400 kHz (err 5 = timeout en el core ESP32), por pull-ups débiles o cables largos. Bajar el reloj es la primera prueba.
+- **Supervisor de procesos:** un `main.py` que lanza a los hijos en su propia sesión (`start_new_session`) controla el orden de apagado (SIGINT → espera → kill) y puede relanzar al que se caiga, sin depender de systemd.
+- **Hijos sin huérfanos:** lanzar cada hijo en su propio grupo (`setsid`) permite detenerlo completo con `killpg` (incluye nietos como `arecord`). `prctl(PR_SET_PDEATHSIG, SIGTERM)` cubre el caso en que al padre lo matan con `kill -9`.
+- **Espera exponencial (backoff):** relanzar con 2, 4, 8… s evita martillar un recurso caído (la cámara) y reinicia la cuenta cuando el proceso ya corrió estable.
+- **Gramática en Vosk:** `KaldiRecognizer(model, 16000, json.dumps([...palabras, "[unk]"]))` limita el decodificador a esas palabras. Todo lo demás sale como `[unk]` y se ignora, así que hay menos falsos comandos y menos CPU.
+- **Vectorizar con numpy sin cambiar el resultado:** `//` de numpy en int64 redondea hacia abajo igual que el de Python. Una prueba byte por byte contra el código original (con extremos y tamaños raros) demuestra que el cambio es solo de velocidad (25× en la mp1).
+- **Estado COUNTRY_UPDATE de hostapd:** hostapd solo espera el aviso del driver si el país del kernel difiere del de `country_code`. Fijar el dominio con `iw reg set MX` antes de arrancar hostapd (`ExecStartPre`) quita la espera: el AP quedó listo a los 14 s en 5/5 reinicios.
+- **Gramática y confianza en Vosk:** con una gramática cerrada, la confianza por palabra sale en 1.0, así que el umbral deja de filtrar. Lo que no es comando lo descarta la entrada `[unk]`.

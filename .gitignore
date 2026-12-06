@@ -17,3 +17,18 @@ vision_mascota_v0.3/
 voz/**/vosk-model-*/
 # Binarios de arduino-cli
 **/build/esp32.*/
+.git_respaldo/
+.git_respaldo/
+.venv/
+__pycache__/
+build/
+*.img.gz
+*.nb
+*.secret
+secrets.h
+**/*_frames/
+**/vosk-model*/
+**/ruedas/
+vision_mascota/board/red_ap/clave_red.secret
+firmware_sentidos/respaldo_red/
+data/pruebas/

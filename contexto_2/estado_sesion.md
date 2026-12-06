@@ -1,3 +1,166 @@
+# Actualización (30 nov 2026, ~13:33 laptop / 19:33 mp1) — país del AP + overlay: 5/5 reinicios OK (autorizado por Bruno, límite de 45 min, usados ~25)
+- **País:**
+  - Se agregó `/etc/systemd/system/hostapd.service.d/pais.conf`, que hace `ExecStartPre=iw reg set MX` y espera hasta 5 s a que `iw reg get` diga MX. `country_code=MX` sigue en `/etc/hostapd/mascota.conf`, sin tocarlo.
+  - Respaldo del drop-in existente: `/home/root/red_ap/hostapd_mascota.conf.antes_pais_20261130` (no se modificó).
+  - **Para revertir:** borrar `pais.conf` y hacer `systemctl daemon-reload`.
+  - **Por qué:** hostapd solo espera en COUNTRY_UPDATE si el país actual difiere del pedido. Al arrancar el kernel está en "00" y espera el aviso de brcmfmac (phy autogestionado, "country 99"), que llegó a tardar ~4 min.
+- **Overlay:** `cp extlinux.conf.con_microfono_20261129 extlinux.conf`. Respaldo con fecha: `extlinux.conf.antes_microfono_20261130` (md5 a61de298…; el nuevo, c5ac8b25…).
+- **5 reinicios** (uptime en que todo estaba OK: AP ENABLED, DHCP con cámara y cuerpo, mosquitto, stream 200, cuerpo por ping en cualquier IP y MicExterno; más la voz publicando):
+
+  | # | AP ENABLED | Todo OK | Voz en `mascota/voz` |
+  |---|---|---|---|
+  | 1 | 14.4 s | 616 s* | hola, iniciar, pausa, terminar (14 mensajes, conf 1.0) |
+  | 2 | 14.4 s | 25 s | hola, iniciar |
+  | 3 | 14.4 s | 24 s | hola, iniciar |
+  | 4 | 14.6 s | 26 s | hola, iniciar |
+  | 5 | 15.5 s | 25 s | hola, iniciar, hola |
+
+  \* En el 1, la cámara y el cuerpo estaban apagados (ya había 0 clientes antes de cambiar nada). Bruno los encendió y conectaron enseguida; la mp1 estaba lista a los 14–18 s. Antes del cambio: 15–18 s (22 nov), 40 s, ~4 min y 70 s (29 nov).
+- **Voz:**
+  - Con la gramática, Vosk da `conf` = 1.0 siempre, así que el umbral de 0.85 ya no filtra nada; el rechazo lo hace `[unk]`.
+  - Sin visión corriendo, el cuerpo pasa a SIN_VISION tras "iniciar" y vuelve a SIN_SESION, así que "pausa" y "terminar" no tienen efecto (es lo esperado). Para la cadena completa hay que usar `main.py`.
+- **Siguiente:** la medición de 3 min con la voz + la prueba de marcas (comandos abajo; los corre Bruno). Pendiente después de P06/P07: la concesión fija del cuerpo nuevo y el servicio de arranque (deshabilitado por defecto).
+
+# Actualización (30 nov 2026, ~19:15) — voz terminada (sin micro), main.py con cámara real, commit dd06ee3
+- **Estado real de la voz en la mp1 (solo lectura, 19:03):**
+  - **el overlay NO está aplicado:** sin `FDTOVERLAYS`, y `extlinux.conf` es idéntico a `extlinux.conf.antes_microfono_20261129`;
+  - `/proc/asound/cards` solo muestra `STM32MP25DK`;
+  - anoche la voz sí funcionó **con** el overlay, pero se restauró el respaldo cuando falló el reinicio 2 (regla de Bruno);
+  - `/home/root/voz/reconocimiento.py` era la versión (c)+(e) que publica en `mascota/voz`. Ahora está respaldada como `reconocimiento_29nov.py` (md5 2c55f93a…).
+- **Voz terminada** (`voz/reconocimiento.py`, copiada a la mp1):
+  - (a) gramática `["hola","iniciar","terminar","pausa","[unk]"]`;
+  - (b) `a_pcm16()` con numpy;
+  - (c) publica en `mascota/voz`;
+  - (e) modelo en `/home/root/voz/`.
+  - **`voz/prueba_conversion.py`:** 13 casos idénticos byte por byte, en la laptop y en la mp1 (aleatorios, extremos de int32, silencio, tipo INMP441, tamaños que no son múltiplos de 6). En la mp1 tarda 8.54 → **0.34 ms** por bloque de 0.2 s.
+  - En la mp1, con la gramática: el modelo carga en 6.3 s y 10 s de silencio se procesan en 2.8 s, con texto vacío.
+  - **Falta probar palabras reales:** se necesita el micrófono.
+- **`main.py` con la cámara real** (Bruno, 19:03, `--visor`): broker OK, cámara con stream 200 en 0 s, visión lanzada con el visor en :8080, voz NO (sin MicExterno). La visión usa ~127 % de CPU.
+  - El cuerpo ahora se acepta en cualquier IP: `main.py` hace ping a .11 y a las IPs que `ip neigh` y las concesiones de `networkctl` asocian a la MAC vieja o a la nueva. Probado: `OK (192.168.50.130, sin la concesión fija)`.
+  - El `main.py` que corría desde las 19:03 era la versión anterior. La nueva toma efecto al relanzarlo.
+- **Commit `dd06ee3`** en `limpieza`:
+  - entra: cuerpo con la panza, pruebas del cuerpo, `mp1/main.py`, voz (con la entrega y el overlay `.dts`/`.dtbo`), `camara_stream.ino` y `.gitignore`;
+  - no entra: `build/`, `secrets.h`, el modelo de Vosk ni `sentidos/respaldo_29nov/` (redundante con la historia de git);
+  - `git status -- vision_mascota` vacío y sin diferencias contra `vision-congelada`;
+  - los documentos de `contexto_2/` siguen sin commit.
+- **Bloqueado por el micrófono:** la medición de 3 min con la voz y la prueba de marcas. Antes hay que: (1) arreglar la espera `COUNTRY_UPDATE` de hostapd; (2) reaplicar el overlay (`cp extlinux.conf.con_microfono_20261129 extlinux.conf`) y hacer 3 reinicios. Las dos cosas necesitan permiso.
+- **Comando para la medición** (sin `main.py`; fuera del split; mismos datos de encuadre que el sábado):
+  - T1: `ssh -t mp1c "cd /home/root/voz && (top -b -d 5 -n 45 > /tmp/top_voz.txt &); nice -n 10 python3 reconocimiento.py"`;
+  - T2: `ssh -t mp1c "date -s @$(date +%s) >/dev/null; cd /home/root/vision_mascota && python3 scripts/mascota_vivo.py --backend stai --model auto --src http://192.168.50.10:81/stream --headless --mqtt localhost --guion exp02 --prueba-min 3 --calib 20 --participante P01 --sesion voz --altura-persona 169 --cam-altura 15 --cam-dist 50 --out data/pruebas"`.
+- **Base del sábado** (`20261128_P01_encuadre`): 1.79 fps; pose p95 28 ms; detector p95 259 ms; edad p95 239 ms.
+- **Concesión fija del cuerpo nuevo:** después de P06/P07.
+
+# Actualización (30 nov 2026, ~18:50) — panza arreglada y arranque con un comando
+- **Panza (Wire1 18/19):** `U8G2_..._2ND_HW_I2C` no manda nada en el core ESP32: U8g2 solo activa Wire1 si existe `WIRE_INTERFACES_COUNT`, y el core no lo define. Se cambió a un callback propio sobre Wire1. A 400 kHz no contestaba (err 5), así que se dejó a 100 kHz (`PANZA_I2C_HZ`). Ahora la comprobación de 0x3C hace 1 intento + 3 reintentos y el arranque escanea los dos buses por serie. **Bruno confirmó que funciona.**
+- **`mp1/main.py`** (en la mp1: `/home/root/main.py`), con los requisitos de Bruno del 30 nov. Solo lanza procesos y no toca `vision_mascota`.
+  - **Correr:** `ssh -t mp1c "date -s @$(date +%s) >/dev/null; python3 /home/root/main.py"`. Con `--visor` añade `--stream 8080` (demo); con `--sin-voz`, no lanza la voz.
+  - **Detener:** Ctrl+C, o `ssh mp1c python3 /home/root/main.py --parar`, que manda SIGTERM y espera a que no quede ningún lector del stream.
+  - **Al arrancar:**
+    - se niega si ya corre `mascota_vivo`, `record_exp02`, `measure_stream` u otro `main.py`, y dice cuál;
+    - espera al broker (1883) y al stream (200);
+    - lanza la visión con los argumentos de siempre (`--backend stai --model auto --src …:81/stream --headless --mqtt localhost --esperar-inicio`) y la voz con `nice -n 10`, si existe `MicExterno`;
+    - imprime un resumen: broker, cámara, cuerpo (ping a .11; si no responde, busca la MAC nueva en `ip neigh`), visión y voz.
+  - **Si un proceso se cae:** lo relanza con espera creciente (2, 4, 8 … 60 s; vuelve a 2 s si corrió más de 60 s). Lo anota en `/home/root/mascota_main.log` con las últimas 5 líneas.
+  - **Apagado:**
+    - SIGINT, SIGTERM o SIGHUP detienen al grupo completo de cada hijo (SIGINT → SIGTERM → SIGKILL);
+    - con `PR_SET_PDEATHSIG`, si a `main.py` lo matan con `kill -9`, los hijos reciben SIGTERM.
+  - **No es un servicio de arranque:** se hace después de P06/P07, deshabilitado por defecto.
+- **Probado:**
+  - **En la laptop:** las esperas de relanzamiento (2/4/8/16 s) y que el grupo se detiene completo, sin nietos.
+  - **En la mp1:**
+    - se niega con un `measure_stream.py` falso;
+    - sin cámara, espera; `--parar` lo detiene, y sin nada corriendo dice que no hay nada;
+    - el `kill -9` al padre elimina al hijo.
+  - **La versión anterior** lanzó la visión real en la NPU con un stream falso, que se borró. **Falta la prueba con la cámara y el cuerpo reales.**
+- **Sin overlay no hay voz:** `main.py` lo dice en el resumen. Para iniciar: `mosquitto_pub -t mascota/voz -m '{"palabra":"iniciar","conf":1}'`.
+- **Ojo:** `pkill -f` con la ruta mata también al `sh -c` de ssh que la contiene. Usar `--parar`.
+
+# Actualización (29 nov 2026, ~21:05) — micrófono y voz en la mp1 (autorizado por Bruno)
+- **Pines confirmados:** CN5 12 = PD2 (SAI4_SCK_A), 35 = PD0 (SAI4_FS_A), 38 = PD1 (SAI4_SD_A).
+  - La tabla del CN5 viene de la búsqueda sobre UM3385 y la wiki de ST (no se pudieron descargar). El AF5 = SAI4 lo confirma `pinconf-pins` del kernel.
+  - Son los mismos 3 pines del overlay, con los papeles bien cableados (en el mensaje el orden PD0/1/2 estaba cambiado).
+- **Overlay:**
+  - Respaldo `/boot/mmc0_extlinux/extlinux.conf.antes_microfono_20261129`.
+  - `microfono.dtbo` en `/boot/devicetree/`, más una línea `FDTOVERLAYS`. `fdtoverlay` sobre el dtb real: OK.
+  - Tras reiniciar sale la tarjeta `MicExterno` (card 0); la del DK pasa a card 1.
+- **Micrófono:**
+  - Primero daba ceros exactos. Bruno corrigió el cableado y aparecieron datos: 24 bits, el byte bajo en 0, el canal derecho en 0 (L/R a GND).
+  - En banda de voz (100 Hz–4 kHz): silencio −68 dBFS; aplausos −26 a −33 dBFS RMS (picos de −2 dBFS); "hola" fuerte de cerca −24 dBFS.
+  - La voz normal a 30 cm casi no se distingue del ruido: hay que hablar cerca.
+  - Sin filtrar, la deriva < 10 Hz (el micro se asienta al arrancar el reloj) tapa la voz.
+  - Las grabaciones se hicieron en `/tmp` (RAM) y se borraron.
+- **vosk 0.3.45** (rueda aarch64) **y srt 3.5.3** (rueda pura, porque vosk importa `srt`), con `pip --no-deps`.
+  - Ruedas en `/home/root/voz/ruedas/` y modelo en `/home/root/voz/vosk-model-small-es-0.42`.
+  - Carga en 4.6 s.
+  - Escuchando usa 52–75 % de un núcleo y ~165 MB.
+- **`reconocimiento.py` tal cual:** 8/8 palabras (hola, iniciar, pausa, terminar ×2).
+- **Agregado solo (c) + (e):** en `voz/reconocimiento.py` (la entrega queda intacta; en la mp1, como `reconocimiento_entrega.py`). Publica `{"palabra","conf"}` en `mascota/voz` (paho, `connect_async`), con el modelo por defecto en `/home/root/voz/`.
+- **Cadena completa con el cuerpo real:** voz real → cuerpo → visión falsa. 2 sesiones y 9/9 palabras; todo en el mismo segundo.
+  - inicio → CALIBRANDO → LEYENDO;
+  - pausa → PAUSA 30;
+  - iniciar → reanuda;
+  - terminar → fin → RESUMEN 10 s → SIN_SESION;
+  - hola: sin comando;
+  - la pausa en NO_LEYENDO congela la energía en 93.4.
+- **Cuerpo nuevo grabado:** otra MAC, `80:f3:da:53:80:8c`. Recibe **.130** del DHCP, no .11 (la concesión fija es de la MAC vieja `…f4:40`). Funciona; **falta** cambiar la MAC en `40-wlan0-ap.network` (no se tocó).
+- **Reinicios:**
+  - Arranque con overlay: OK, todo en ~25 s.
+  - **Reinicio 1: OK** (clientes a los 40 s).
+  - **Reinicio 2: FALLA.** hostapd se quedó en `COUNTRY_UPDATE` y el AP no emitió durante ~4 min; ni cámara ni cuerpo (llegaron a los ~4 min).
+  - Siguiendo la regla, **se restauró `extlinux.conf`** (copia con overlay en `extlinux.conf.con_microfono_20261129`).
+  - Reinicio de verificación sin overlay: todo OK salvo el micro; los clientes, a los 70 s (el 22 nov eran 15–18 s).
+  - **El retraso del AP también ocurre sin overlay** (es hostapd/brcmfmac con `country_code=MX`, no el SAI4).
+- **Mañana (P06/P07):**
+  - la mp1 arranca sin overlay;
+  - si la cámara no aparece, esperar hasta 5 min o (con permiso de Bruno) `ssh mp1c 'systemctl restart hostapd'`;
+  - antes de grabar, `date -s`.
+- **Pendiente, con permiso:**
+  - arreglar la espera de COUNTRY_UPDATE (propuesta: `ExecStartPre=/usr/sbin/iw reg set MX` en el override de hostapd), y luego reaplicar el overlay (`cp extlinux.conf.con_microfono_20261129 extlinux.conf`) y hacer 3 reinicios;
+  - (a) gramática, (b) numpy, (d) servicio systemd;
+  - la medición de 3 min con la voz corriendo.
+
+# Actualización (29 nov 2026, ~17:25) — cuerpo nuevo: lógica, ojos, panza y actuadores
+- **Diseño aprobado (Bruno), con cambios:**
+  - sin botón: la sesión se controla con la voz y, de respaldo, con `mosquitto_pub`;
+  - TB6612FNG: STBY 4, PWMA 25, AIN1 26, AIN2 27, PWMB 32, BIN1 33, BIN2 23;
+  - servo en el 17, fijo en `SERVO_ANGULO` (90 provisional; se elige con el visor);
+  - se entra a JUEGO con la mano a < 10 cm durante 3 s.
+  - Anotado en el registro de decisiones del contexto (§12).
+- **`sentidos/robot_lector/` reescrito:**
+  - `logica.cpp`: función pura con los 9 estados;
+  - `red.cpp`: suscrito a `mascota/vision/estado` y `mascota/voz`; publica en `mascota/vision/control` y `mascota/cuerpo/estado`;
+  - `cara.cpp`: un ojo simétrico por pantalla;
+  - `panza.cpp`: en Wire1 18/19;
+  - `actuadores.cpp`: STBY en LOW como lo primero de `setup()`.
+  - Los archivos viejos están en `sentidos/respaldo_29nov/`.
+- **Medido:**
+  - `pruebas_logica/correr.sh`: 473/473 comprobaciones.
+  - Compila con `esp32:esp32:esp32`: 975 KB (74 %), sin advertencias propias.
+  - Prueba de punta a punta con el cuerpo simulado (la misma `logica.cpp` por ctypes) y `vision_falsa.py --prueba` sobre el broker de la mp1: todo bien. La pausa dura 30.1 s, SIN_VISION llega a ~6 s y RESUMEN dura 10.0 s.
+- **`camara_stream.ino` modificado:** es el firmware de diagnóstico de huecos del 22 nov, escrito por Claude y grabado por OTA. Es lo que corre la cámara hoy; nunca se le hizo commit.
+- **Falta:**
+  - que Bruno grabe el cuerpo;
+  - la prueba de punta a punta con el ESP32 real (`prueba_cuerpo.sh` y `vision_falsa.py --prueba`);
+  - confirmar que la placa es WROOM;
+  - el VL53L0X (biblioteca de Pololu) para el modo juego, si sobra tiempo.
+- **Mañana, después de P06 y P07:** voz (a)–(e), vosk, overlay con respaldo de `extlinux.conf`, 5 reinicios y la medición de 3 min.
+
+# Actualización (29 nov 2026, ~16:50) — integración cuerpo + voz, punto 1 (solo lectura)
+- **Resuelto:** el reinicio de la mp1 del 28 nov lo causó Bruno (la desconectó); no fue la placa. Hoy a las 16:43 la mp1 llevaba 3 min encendida y su reloj marcaba 04:31 UTC (hay que correr `date -s` antes de grabar).
+- **Voz** descomprimida en `voz/entrega_robot/` (el modelo de Vosk está en `.gitignore`).
+- **Estado de la voz en la mp1:**
+  - el overlay no está aplicado: sin `FDTOVERLAYS` en `extlinux.conf` y sin la tarjeta `MicExterno`;
+  - `vosk` no está instalado (sí `cffi`, `requests`, `tqdm`, `paho` 2.0 y `numpy` 1.26; faltan `srt` y `websockets`);
+  - no hay `voz/` ni en `/root` ni en `/home/root`.
+- **Overlay:** PD0/PD1/PD2 en AF5 (SAI4). Esos pines están libres en la mp1 (`UNCLAIMED`) y solo los nombra el `ospi-port1` sin usar. Probado en la laptop con `fdtoverlay`: se aplica sin error.
+- **Cuerpo (`sentidos/robot_lector`):**
+  - ojos en I2C por hardware (21/22);
+  - segunda pantalla en I2C por software (4/5);
+  - botón en GPIO2 (pin de arranque);
+  - sin código de VL53L0X, motores ni servo;
+  - sin sesión cuenta como "leyendo" (la energía sube).
+- **Siguiente:** que Bruno apruebe el diseño (punto 2), con los pines del puente H y del servo.
+
 # Actualización (28 nov 2026, ~20:40) — NPU no pasa; congelamiento
 - **YOLO26 `.nb` (Developer Cloud, ~92 % NPU):** motor NPU, 26 ms por inferencia, 64/136 ms por cuadro (CPU 240/490). Celular 99.7 % de ventanas iguales, 0 falsas; **libro 56 %** (69.7 % con `book_conf` 0.05) → **no pasa, el detector se queda en la CPU.** Antes se corrigió un error de entrada NCHW no contigua (0 detecciones en la 1ª corrida).
 - `vision-congelada`: pruebas, commit con etiqueta, mp1 = laptop (md5), `/home/root/npu_prueba/` borrado. Detalle en `decisiones_vision.md`.

@@ -344,9 +344,14 @@ Prioridad MoSCoW: M = obligatorio, S = debería, C = deseable.
 | Energía de la mascota (16 nov) | La calcula el **ESP32 cuerpo** (`estados.cpp`) con el estado que publica la visión; ya no la MP257 #2 |
 | Broker MQTT (16 nov) | **Mosquitto en la MP257 #1**, listener 1883 en 0.0.0.0, anónimo (red cerrada). Desde el 22 nov en **192.168.50.1** (antes 192.168.4.200 en `mascota-cam`) |
 | Puntos negros del OV5640 (16 nov) | No se corrigen: una prueba A/B con controles mostró que no afectan a pose, rasgos ni detector |
+| Cuerpo final (29 nov) | **3 pantallas SH1106**: 2 ojos en el mismo bus (21/22) y con la misma dirección, que muestran lo mismo (por eso las expresiones son simétricas), y la panza en Wire1 (18/19). Además, VL53L0X (21/22), TB6612FNG (STBY 4, PWMA 25, AIN1 26, AIN2 27, PWMB 32, BIN1 33, BIN2 23) y servo en el 17, fijo en `SERVO_ANGULO`. ESP32 WROOM (por confirmar) |
+| Control de sesión (29 nov) | **Sin botón.** Voz en la mp1 → `mascota/voz` → el cuerpo traduce a `mascota/vision/control`. Respaldo: `mosquitto_pub` desde la laptop. Sustituye al botón de RF-09 y RNF-08 |
+| Estados del cuerpo (29 nov) | SIN_SESION, CALIBRANDO, LEYENDO, DUDA, NO_LEYENDO, PAUSA (30 s con cuenta regresiva), SIN_VISION (> 6 s sin mensajes), RESUMEN (10 s) y JUEGO. La energía sube en LEYENDO, baja en NO_LEYENDO **sin gracia** y se pausa en los demás estados. Lógica pura en `logica.cpp`, probada con g++ |
+| Motores (29 nov) | Solo se mueven en JUEGO: se entra desde SIN_SESION con la mano a < 10 cm durante 3 s; avanza al 35 % con la mano a 10–30 cm y se para a < 8 cm o si falla la lectura; máximo 2 min. En sesión, STBY en LOW |
+| Micrófono de voz (29 nov) | **INMP441 en el CN5 de la mp1**: VDD 1, GND 6, SCK 12 (PD2, SAI4_SCK_A), WS 35 (PD0, SAI4_FS_A), SD 38 (PD1, SAI4_SD_A), L/R 39 a GND (canal izquierdo). Overlay `microfono.dtbo` (tarjeta `MicExterno`) y vosk 0.3.45 con `vosk-model-small-es-0.42` en `/home/root/voz/`. Funciona (8/8 palabras), pero el overlay **queda sin aplicar** hasta resolver el arranque lento del AP (hostapd en COUNTRY_UPDATE) |
+| País del AP y overlay del micro (30 nov) | **`iw reg set MX` antes de hostapd** (drop-in `hostapd.service.d/pais.conf`), dejando `country_code=MX` en `mascota.conf`. hostapd solo espera en COUNTRY_UPDATE si el país del kernel difiere del suyo; al arrancar es "00" y el aviso de brcmfmac llegó a tardar ~4 min. Con el país puesto antes, el AP queda ENABLED a los 14–15.5 s. **Overlay del micrófono aplicado.** 5/5 reinicios OK: todo listo a los 24–26 s y la voz publica en `mascota/voz` en cada uno |
 
 ## 13. Decisiones abiertas
-- Lógica de DUDA y gracia en el cuerpo: la visión ya tolera 10 s antes de DUDA; el cuerpo suma `SEG_GRACIA` 5 s (ver estado_sesion, 16 nov noche).
 - Guion de la prueba en vivo de 4 min (pasos y tiempos) para validar los estados con la cámara final.
 - Altura e inclinación final de la cámara (depende de V2).
 - Modelo de detección exacto (depende de V1).
